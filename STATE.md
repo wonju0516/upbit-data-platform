@@ -31,7 +31,7 @@
 0. **하루치 분석 완료** (2026-11-28, `notes/01_day1_plan.md` 4절, 원장 `R20261128-043356-23b20a`): 공식 캔들 100% 일치, Bronze 하루 3.84GB, 끊김 6번(UNKNOWN 5). 결정 대기: D7 확정, 침묵 기준(#8, 제안 체결 12·현재가 10·호가 10초), UNKNOWN 판정 규칙(#6)
 1. **메모리 줄이기** (09 3절 "메모리 예산", M18): Bronze 잡 드라이버 1.5g·배치당 10만 건·`MALLOC_ARENA_MAX=2`·상한 2.5GB **적용**(새 데이터 없을 때 0.55GB, 따라잡기 도중 최대 2.0GB. 끝까지 따라잡기·장시간 값 미확인). 남은 것: Kafka GC 기록으로 힙 512MB 가능 여부 → WSL 20GB + `autoMemoryReclaim` **적용**(2026-11-29). Bronze 작은 파일 → 매일 `OPTIMIZE`·`VACUUM` 잡 추가. 프로젝트 외 프로그램은 끈 채로 둠
 2. **HDFS + Spark 클러스터** (새 이슈, 만들기 전 사용자 확인): HDFS(NameNode 1 + DataNode 3, `hdfs://upbit`) + Bronze 옮기기 → 부하 시험(5배·10배) → Spark 클러스터(worker 2대, 크기 다시 정함) → 부하 시험 → 스트리밍 앱 하나로 → 장애 시험(T07, DataNode/worker, 브로커 죽였을 때 Spark 읽기). executor 배치(09 3절 후보)를 먼저 정함. 붙일 때마다 메모리 실측, 커밋 90% 또는 WSL 여유 2GB 밑이면 멈춤
-   - **HDFS 설치·장애 시험 끝** (2026-11-29, 09 M19). **Bronze 이전 끝**(2026-11-29, M20, 이슈 #10). 끊김 직전 지연 때문에 빠지던 체결 고침(M21). 다음: 부하 시험(5배·10배, 체결 30배 제안)
+   - **HDFS 설치·장애 시험 끝** (2026-11-29, 09 M19). **Bronze 이전 끝**(2026-11-29, M20, 이슈 #10). 끊김 직전 지연 때문에 빠지던 체결 고침(M21). **부하 시험 끝**(5배·10배·체결 30배, M22, 빠짐·중복 0). 남은 것: 재부팅 뒤 HDFS 자동 시작 확인(재부팅은 사용자가 알려 줌). 남은 구성까지 메모리 계산은 M23, 아직 안 한 메모리 작업은 `notes/02_memory_plan.md`. 다음: Spark 클러스터(worker 2GB씩으로 시작, 부하 시험은 `tools/mem_guard.py` 확인 뒤)
    - **Silver 매핑 규칙·데이터 사전** (2026-11-29): 11·12 문서, `contracts/`, 변환 `pipelines/silver_transform.py`, 검사 `pipelines/contract_check.py`. 규칙 중 "제안"은 사용자 확인 전. Silver 표를 실제로 쓰는 잡은 아직 없음
    - **보충 도중 꺼져도 공백 기록이 남게 고침** (2026-11-29, 06 T06): 본 수집기에 배포함
 3. 12월 1일 Tardis 비교(09 D8)를 하려면 2026-11-30 밤에 수집기를 다시 켬
@@ -84,6 +84,8 @@
 
 ## 최근 변경
 
+- 2026-11-29 · Claude · 부하 시험 감시 오류를 고침(값을 못 읽으면 멈춤): `tools/mem_guard.py`와 단위 테스트, 06 "부하 시험 감시". 시험 데이터 삭제(`lt.*` 토픽, HDFS `/tmp` 32.8GB, 시험 컨테이너·임시 파일). 남은 메모리 계산 09 M23
+- 2026-11-29 · Claude · Bronze(HDFS) 부하 시험: 5배·10배·체결 30배, 4,909,079건 빠짐·중복 0. 10배 호가는 배치 상한 10만 때문에 밀렸다가 275초 안에 따라잡음. 커밋 최대 84%, WSL 여유 최소 8.9GB · 원장 `R20261129-103353-91002c`, 09 M22
 - 2026-11-27 · Claude · 결정 변경(사용자): 저장소 로컬 디스크 → **HDFS(NameNode 1 + DataNode 3, 복제 3)**, Spark local → **Standalone(master 1 + worker 2)**, 백업은 HDFS → S3(distcp). 메모리 예산을 컨테이너별 상한으로 고정(최대 21.9GB), **WSL 15→24GB 상향 필요(11-28 09시 뒤 승인)**. 2주 디스크 약 671GB · 09 3절, 03·08·10 문서, 그림
 - 2026-11-27 · Claude · Spark Bronze 잡(#9): `upbit-spark:local`(Spark 4.1.4 + Delta 4.4.1 + Kafka 커넥터, jar sha256 고정), compose `bronze`, 토픽 5개 → `data/lake/delta/bronze/`. 10:05부터 실행, Kafka에 남은 처음(오프셋 0)부터 저장. T07(드라이버 강제 종료 → 자동 재시작 → 체크포인트에서 이어서) 통과, 오프셋 연속성 검사 중복 0·빠짐 0. 메모리: Bronze 1.7GB, 수집기 43MB, Kafka 대당 1.2~1.5GB · 09 3절, 06 시험 결과
 - 2026-11-27 · Claude · 수집기를 Docker 컨테이너로(`docker/collector/Dockerfile`, compose `collector`, `restart: unless-stopped`, `init: true`), 멈춤 감시 60초, 공백에 `restart_cause`(CRASH/HANG/PLANNED). 컨테이너 스모크 PASS, T06(강제 종료 → 자동 재시작, 4초 공백 기록, 체결 572건 보충)·T18(데이터만 멈춤 → 10초 감지, pong으로 구분) 통과. **2026-11-27 09:19부터 `producer-a` 연속 수집 중** (개발용, 2주 시작 전 토픽 비움) · 09 2절, 06 1단계 시험 결과
