@@ -149,7 +149,7 @@ silver	silver_ingest_gap	규칙	15	close_code_sent	STRING	Y	-	close_code_sent	M-
 silver	silver_ingest_gap	규칙	16	server_ip	STRING	Y	-	server_ip	M-017	업비트 서버 주소
 silver	silver_ingest_gap	규칙	17	reconnect_attempts	INT	N	-	reconnect_attempts	M-017	재연결 시도 수
 silver	silver_ingest_gap	규칙	18	recoverable	BOOLEAN	N	-	recoverable	M-017	되살릴 수 있는가
-silver	silver_ingest_gap	규칙	19	backfilled_trades	INT	Y	-	backfilled_trades	M-017	REST로 채운 체결 수
+silver	silver_ingest_gap	규칙	19	backfilled_trades	INT	Y	-	backfilled_trades	M-017	REST로 받아 보낸 체결 수(2026-11-29부터 공백 60초 앞까지 받아 겹친 것 포함)
 silver	silver_ingest_gap	규칙	20	backfill_failed_markets	INT	Y	-	backfill_failed_markets	M-017	REST 요청이 끝내 실패한 마켓 수(2026-11-29부터, 0이면 모두 받음)
 silver	silver_ingest_gap	규칙	21	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_ingest_gap	규칙	22	src_partition	INT	N	-	kafka_partition	M-002	원천 칸

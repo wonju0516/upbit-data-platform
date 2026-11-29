@@ -56,6 +56,9 @@ PROBE_UPBIT_URL = "https://api.upbit.com/v1/ticker?markets=KRW-BTC"
 STALL_MS = 3000  # 다른 연결이 이만큼 조용하면 '함께 멈춤'으로 셈
 REST_GAP_S = 0.125  # REST 요청 사이 간격 (초당 8회, 업비트 시세 조회 한도 10회 아래)
 TICKS_PAGE = 500
+# 공백 시작은 받은 시각이라, 업비트가 밀려 늦게 보내다 끊으면 그 앞의 체결도 빠진다.
+# 실제 끊김에서 2.2초 밀림(09 M21) → 여유를 크게 두고 더 앞부터 받는다
+BACKFILL_BEFORE_MS = 60_000
 MARKET_POLL_S = 300
 INTERVAL_WINDOW_MS = 600_000  # 수신 간격 최댓값을 10분 단위로 기록 (#8)
 
@@ -564,7 +567,7 @@ class Collector:
         기록이 Kafka나 버퍼에 들어간 뒤에야 상태 파일에서 뺀다.
         그 전에 꺼지면 다음 실행이 이어받는다.
         """
-        start, end = rec["gap_start_ms"], rec["gap_end_ms"]
+        start, end = rec["gap_start_ms"] - BACKFILL_BEFORE_MS, rec["gap_end_ms"]
         total = 0
         failed: set[str] = set()
         for code in list(self.codes):

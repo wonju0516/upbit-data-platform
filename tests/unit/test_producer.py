@@ -216,6 +216,25 @@ class GapSurvivesRestartTest(unittest.TestCase):
 
         asyncio.run(go())
 
+    def test_backfill_covers_delayed_trades(self):
+        """끊기기 직전 데이터가 늦게 오다 끊기면, 받은 시각보다 앞선 체결도 빠져 있다 (09 M21)."""
+
+        async def go():
+            c = self.make()
+            times = (T - 59_000, T - 3_000, T + 1_000, T - 63_000)
+            c._ticks = lambda *a: [
+                {"market": "KRW-BTC", "timestamp": t, "sequential_id": i}
+                for i, t in enumerate(times)
+            ]
+            rec = pr.gap_record("p", None, "trade", T, T + 5_000, "SERVER_CLOSE")
+            c.backfilling.append(rec)
+            await c.backfill(rec)
+            got = [v["payload"]["timestamp"] for t, v in c.sink.out if t == pr.TOPICS["trade"]]
+            self.assertEqual(got, [T - 59_000, T - 3_000, T + 1_000])
+            self.assertEqual(c.sink.gaps()[0]["gap_start_ms"], T)  # 기록은 그대로
+
+        asyncio.run(go())
+
     def test_planned_stop_keeps_unfinished_backfill(self):
         async def go():
             self.state(last_ms={"trade": T - 1000}, planned=False)
