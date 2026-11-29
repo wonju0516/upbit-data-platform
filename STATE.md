@@ -4,7 +4,7 @@
 
 ## 지금
 
-- 마지막 갱신: 2026-11-28
+- 마지막 갱신: 2026-11-29
 - 단계: 저장소 규칙·Python 환경 준비 끝, **0단계 착수** (이슈 #5)
 - 대상 환경: 집 PC (Windows 11 + WSL2 Ubuntu + Docker Desktop)
 - 주 실행자: Claude Code (원격), 사용자 확인
@@ -29,8 +29,8 @@
 ## 다음 할 일
 
 0. **하루치 분석 완료** (2026-11-28, `notes/01_day1_plan.md` 4절, 원장 `R20261128-043356-23b20a`): 공식 캔들 100% 일치, Bronze 하루 3.84GB, 끊김 6번(UNKNOWN 5). 결정 대기: D7 확정, 침묵 기준(#8, 제안 체결 12·현재가 10·호가 10초), UNKNOWN 판정 규칙(#6)
-1. **메모리 줄이기** (09 3절 "메모리 예산", 2026-11-28 다시 잡음): Bronze 드라이버 3g → 1.5g + 배치당 10만 건 → 따라잡기 시험(1시간 멈췄다 켜기) → WSL 20GB + `autoMemoryReclaim`(승인 후, `wsl --shutdown`). 프로젝트 외 프로그램은 끈 채로 둠
-2. **HDFS + Spark 클러스터** (새 이슈, 만들기 전 사용자 확인): HDFS(NameNode 1 + DataNode 3, `hdfs://upbit`) + Bronze 옮기기 → 부하 시험(5배·10배) → Spark 클러스터(worker 2GB×2) → 부하 시험 → 스트리밍 앱 하나로 → 장애 시험(T07, DataNode/worker, 브로커 죽였을 때 Spark 읽기). 붙일 때마다 메모리 실측, 커밋 90% 또는 WSL 여유 2GB 밑이면 멈춤
+1. **메모리 줄이기** (09 3절 "메모리 예산", M18): Bronze 잡 드라이버 1.5g·배치당 10만 건·`MALLOC_ARENA_MAX=2`·상한 2.5GB **적용**(새 데이터 없을 때 0.55GB, 따라잡기 도중 최대 2.0GB. 끝까지 따라잡기·장시간 값 미확인). 남은 것: Kafka GC 기록으로 힙 512MB 가능 여부 → WSL 20GB + `autoMemoryReclaim`(승인 후, `wsl --shutdown`). Bronze 작은 파일 → 매일 `OPTIMIZE`·`VACUUM` 잡 추가. 프로젝트 외 프로그램은 끈 채로 둠
+2. **HDFS + Spark 클러스터** (새 이슈, 만들기 전 사용자 확인): HDFS(NameNode 1 + DataNode 3, `hdfs://upbit`) + Bronze 옮기기 → 부하 시험(5배·10배) → Spark 클러스터(worker 2대, 크기 다시 정함) → 부하 시험 → 스트리밍 앱 하나로 → 장애 시험(T07, DataNode/worker, 브로커 죽였을 때 Spark 읽기). executor 배치(09 3절 후보)를 먼저 정함. 붙일 때마다 메모리 실측, 커밋 90% 또는 WSL 여유 2GB 밑이면 멈춤
 3. 12월 1일 Tardis 비교(09 D8)를 하려면 2026-11-30 밤에 수집기를 다시 켬
 4. 2주 운영 전: 위 결정 3개, AWS 계정·S3 백업(사용자), 시험 메시지가 섞인 토픽 비우기, `data/p0` 삭제(확인 후), 모니터링(2단계)
 
