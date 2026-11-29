@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<configuration>
+  <property><name>dfs.replication</name><value>3</value></property>
+  <property><name>dfs.namenode.name.dir</name><value>file:///hadoop/nn</value></property>
+  <property><name>dfs.datanode.data.dir</name><value>file:///hadoop/dn</value></property>
+  <property><name>dfs.namenode.rpc-bind-host</name><value>0.0.0.0</value></property>
+  <!-- 컨테이너 IP는 다시 뜰 때 바뀔 수 있어 등록 때 이름 확인을 하지 않음 -->
+  <property><name>dfs.namenode.datanode.registration.ip-hostname-check</name><value>false</value></property>
+  <!-- 30초 넘게 소식이 없는 DataNode는 읽기·쓰기에서 뒤로 미룸 -->
+  <property><name>dfs.namenode.avoid.read.stale.datanode</name><value>true</value></property>
+  <property><name>dfs.namenode.avoid.write.stale.datanode</name><value>true</value></property>
+  <!-- DataNode가 3대뿐이라 1대가 죽으면 대신할 노드가 없음: 남은 노드로 계속 씀 -->
+  <property><name>dfs.client.block.write.replace-datanode-on-failure.best-effort</name><value>true</value></property>
+  <!-- 꺼진 컨테이너는 연결 거절도 없어 기본 60초를 기다림(2026-11-29 시험). Bronze 배치가 1분이라 10초로 줄임 -->
+  <property><name>dfs.client.socket-timeout</name><value>10000</value></property>
+  <!-- 죽은 노드로 가던 복사를 다시 시도하기까지 기본 300초. 다시 켠 뒤 복제 회복에 425초 걸려 줄임 -->
+  <property><name>dfs.namenode.reconstruction.pending.timeout-sec</name><value>60</value></property>
+</configuration>

@@ -10,6 +10,7 @@
 # 수집기(collector): 죽거나 PC가 다시 켜지면 자동으로 다시 뜸. 상태·버퍼는 data/ingest/ (git 밖)
 #   docker compose -f docker/compose.yml up -d --build collector
 #   docker compose -f docker/compose.yml logs -f collector
+# HDFS: up -d hdfs-init (NameNode·DataNode 3대까지 같이 뜸). 상태: docker exec upbit-namenode hdfs dfsadmin -report
 # Bronze(bronze): Kafka → Delta(data/lake/delta/bronze/), 체크포인트는 data/lake/checkpoints/
 #   검사: docker exec upbit-bronze /opt/spark/bin/spark-submit --conf=spark.sql.extensions=... /app/pipelines/bronze_check.py
 # 주의: compose run collector 뒤에 인자를 주면 아래 command 전체가 그것으로 바뀐다.
@@ -43,6 +44,30 @@ x-kafka-env: &kafka-env
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
   # 브로커당 힙 1GB. 1단계에서 메모리를 재서 조정 (WSL 한도 15GB, 09 9-1절)
   KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+
+# HDFS (NameNode 1 + DataNode 3, 복제 3). 근거: 09 3절. 힙·상한은 시작값이고 실측으로 조정
+x-hadoop: &hadoop
+  image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+  init: true
+  restart: unless-stopped
+  depends_on:
+    hdfs-perms: {condition: service_completed_successfully}
+
+x-hadoop-conf:
+  - &hdfs-core ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+  - &hdfs-site ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+
+x-datanode: &datanode
+  <<: *hadoop
+  entrypoint: ["hdfs", "datanode"]
+  environment: {HADOOP_HEAPSIZE_MAX: 384m, MALLOC_ARENA_MAX: "2"}
+  mem_limit: 1g
+  healthcheck:
+    test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:9864/jmx?qry=java.lang:type=Runtime"]
+    interval: 15s
+    timeout: 10s
+    retries: 5
+    start_period: 30s
 
 x-kafka-health: &kafka-health
   test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
@@ -187,7 +212,66 @@ services:
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
 
+  hdfs-perms:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown hadoop:users /v0 /v1 /v2 /v3"]
+    volumes: ["hdfs-nn:/v0", "hdfs-dn-1:/v1", "hdfs-dn-2:/v2", "hdfs-dn-3:/v3"]
+    restart: "no"
+
+  namenode:
+    <<: *hadoop
+    hostname: namenode
+    container_name: upbit-namenode
+    # 처음 한 번만 포맷한다 (이미 있으면 건너뜀)
+    entrypoint: ["/bin/bash", "-c", "[ -d /hadoop/nn/current ] || hdfs namenode -format -nonInteractive -clusterId upbit || exit 1; exec hdfs namenode"]
+    environment: {HADOOP_HEAPSIZE_MAX: 512m, MALLOC_ARENA_MAX: "2"}
+    mem_limit: 1g
+    networks: {default: {aliases: [upbit]}}
+    ports: ["127.0.0.1:9870:9870"]
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-nn:/hadoop"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:9870/jmx?qry=java.lang:type=Runtime"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  datanode-1:
+    <<: *datanode
+    hostname: datanode-1
+    container_name: upbit-datanode-1
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-1:/hadoop"]
+
+  datanode-2:
+    <<: *datanode
+    hostname: datanode-2
+    container_name: upbit-datanode-2
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-2:/hadoop"]
+
+  datanode-3:
+    <<: *datanode
+    hostname: datanode-3
+    container_name: upbit-datanode-3
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-3:/hadoop"]
+
+  # HDFS 기본 폴더 만들기. 끝나면 종료
+  hdfs-init:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    depends_on:
+      namenode: {condition: service_healthy}
+      datanode-1: {condition: service_healthy}
+      datanode-2: {condition: service_healthy}
+      datanode-3: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "/scripts/init.sh"]
+    volumes: [*hdfs-core, *hdfs-site, "./hadoop/init.sh:/scripts/init.sh:ro"]
+    restart: "no"
+
 volumes:
+  hdfs-nn:
+  hdfs-dn-1:
+  hdfs-dn-2:
+  hdfs-dn-3:
   kafka-1-data:
   kafka-2-data:
   kafka-3-data:
