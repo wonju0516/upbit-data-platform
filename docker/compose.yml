@@ -165,7 +165,9 @@ services:
     command:
       - /opt/spark/bin/spark-submit
       - --master=local[2]
-      - --driver-memory=3g
+      # 따라잡기 시험(2026-11-28, 09 M18): 3g·50만 건 힙 최대 2.5GB·실사용 3.7GB(끝까지), 1.5g·10만 건 힙 1.27GB·실사용 2.0GB(호가 배치 약 2/3에서 중단)
+      - --driver-memory=1500m
+      - --driver-java-options=-XX:G1PeriodicGCInterval=60000
       - --conf=spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
       - --conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
       - --conf=spark.sql.parquet.compression.codec=zstd
@@ -173,6 +175,10 @@ services:
       - /app/pipelines/bronze_stream.py
       - --bootstrap=kafka-1:19092,kafka-2:19092,kafka-3:19092
       - --lake=/data
+      - --max-offsets=100000
+    # glibc arena 수를 줄임. 힙 밖 메모리가 쌓이는 원인으로 추정하고 넣었으나 이 값만 바꾼 비교는 안 함
+    environment: {MALLOC_ARENA_MAX: "2"}
+    mem_limit: 2560m
     # Delta 테이블과 체크포인트 (git 밖)
     volumes: ["../data/lake:/data"]
     stop_grace_period: 60s
