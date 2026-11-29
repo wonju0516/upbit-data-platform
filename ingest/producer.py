@@ -413,6 +413,10 @@ class Sink:
                 path.unlink()
                 log(f"버퍼 {path.name}의 {n}건을 Kafka로 다시 보냄")
 
+    def settle(self) -> None:
+        """지금까지 보낸 것이 Kafka나 버퍼에 들어갈 때까지 기다린다 (message.timeout 30초)."""
+        self.p.flush(31)
+
     def close(self) -> None:
         left = self.p.flush(30)
         self.stop.set()
@@ -444,6 +448,7 @@ class Collector:
         self.data.mkdir(parents=True, exist_ok=True)
         self.state_path = self.data / f"{a.producer_id}-state.json"
         self.pending: dict[str, dict] = {}  # kind → 아직 다시 받기 전인 공백
+        self.backfilling: list[dict] = []  # 보충이 끝나지 않아 아직 기록하지 못한 공백
         self.dropped = a.drop_at is None
         self.mute_done = a.mute_at is None  # T18: 체결 연결의 데이터를 한 번 버림
         self.t0 = time.monotonic()
@@ -466,11 +471,22 @@ class Collector:
         for kind, t in (st.get("last_ms") or {}).items():
             if kind in TYPES and isinstance(t, int):
                 self.pending[kind] = {"reason": reason, "cause": cause, "start": t, "attempts": 1}
-        log(f"지난 실행 기록 있음 → {reason}({cause}) 공백 {sorted(self.pending)}")
+        self.backfilling = list(st.get("backfilling") or [])
+        log(
+            f"지난 실행 기록 있음 → {reason}({cause}) 공백 {sorted(self.pending)}, "
+            f"끝나지 않은 보충 {len(self.backfilling)}개"
+        )
 
     def save_state(self, planned: bool = False, cause: str | None = None) -> None:
         tmp = self.state_path.with_suffix(".tmp")
-        st = {"last_ms": self.last_ms, "planned": planned, "cause": cause}
+        # 다시 받기 전에 또 꺼져도 공백 시작을 잃지 않게, 받은 적 없는 종류는 공백 시작을 남긴다
+        last = {**{k: g["start"] for k, g in self.pending.items()}, **self.last_ms}
+        st = {
+            "last_ms": last,
+            "planned": planned,
+            "cause": cause,
+            "backfilling": list(self.backfilling),
+        }
         tmp.write_text(json.dumps(st), encoding="utf-8")
         tmp.replace(self.state_path)
 
@@ -522,6 +538,7 @@ class Collector:
             restart_cause=g.get("cause"),
         )
         if kind == "trade":
+            self.backfilling.append(rec)
             self._spawn(self.backfill(rec))
         else:
             self.publish_gap(rec)
@@ -536,8 +553,17 @@ class Collector:
             f"못 받은 마켓 {rec.get('backfill_failed_markets')})"
         )
 
+    def resume_backfills(self) -> None:
+        """지난 실행이 못 끝낸 보충을 처음부터 다시 한다 (겹친 체결은 Silver가 거름, M-011)."""
+        for rec in self.backfilling:
+            self._spawn(self.backfill(rec))
+
     async def backfill(self, rec: dict) -> None:
-        """공백 구간의 체결을 마켓마다 REST로 다시 받아 source=upbit_rest로 보낸다."""
+        """공백 구간의 체결을 마켓마다 REST로 다시 받아 source=upbit_rest로 보낸다.
+
+        기록이 Kafka나 버퍼에 들어간 뒤에야 상태 파일에서 뺀다.
+        그 전에 꺼지면 다음 실행이 이어받는다.
+        """
         start, end = rec["gap_start_ms"], rec["gap_end_ms"]
         total = 0
         failed: set[str] = set()
@@ -574,6 +600,9 @@ class Collector:
         # 요청이 하나라도 끝내 실패하면 그 마켓은 덜 채워졌을 수 있다
         rec["backfill_failed_markets"] = len(failed)
         self.publish_gap(rec)
+        await asyncio.to_thread(self.sink.settle)
+        self.backfilling.remove(rec)
+        self.save_state()
 
     def _ticks(
         self, code: str, day: dt.date, to: str | None, cursor: int | None
@@ -759,7 +788,22 @@ class Collector:
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
         self.tasks.add(t)
-        t.add_done_callback(self.tasks.discard)
+        t.add_done_callback(self._task_done)
+
+    def _task_done(self, t: asyncio.Task) -> None:
+        self.tasks.discard(t)
+        if not t.cancelled() and t.exception():
+            log(f"REST 보충이 오류로 멈춤 (다음 실행에서 다시 함): {t.exception()!r}")
+
+    async def finish_tasks(self, timeout: float = 30.0) -> None:
+        """진행 중인 보충을 잠깐만 기다린다. 못 끝낸 것은 다음 실행이 상태 파일에서 이어받는다."""
+        if not self.tasks:
+            return
+        log(f"진행 중인 REST 보충 {len(self.tasks)}개를 기다림 (최대 {timeout:.0f}초)")
+        _, left = await asyncio.wait(set(self.tasks), timeout=timeout)
+        for t in left:
+            t.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
@@ -768,6 +812,7 @@ class Collector:
         if self.a.seconds:
             loop.call_later(self.a.seconds, self.stop.set)
         threading.Thread(target=self._watchdog, daemon=True).start()
+        self.resume_backfills()
         log(
             f"수집 시작: {self.a.producer_id}, KRW 마켓 {len(self.codes)}개, "
             f"침묵 {self.a.silence_sec}초"
@@ -777,9 +822,7 @@ class Collector:
             self.state_saver(),
             *(self.connection(k) for k in TYPES),
         )
-        if self.tasks:
-            log(f"진행 중인 REST 보충 {len(self.tasks)}개를 기다림")
-            await asyncio.gather(*self.tasks, return_exceptions=True)
+        await self.finish_tasks()
         self.save_state(planned=True)
         log(f"정상 종료 (계획 정지로 기록). WebSocket 수신 {self.received}건")
 

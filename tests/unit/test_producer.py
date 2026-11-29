@@ -1,5 +1,7 @@
 """ingest/producer.py의 순수 함수 테스트. 네트워크·Kafka를 쓰지 않는다."""
 
+import argparse
+import asyncio
 import json
 import sys
 import tempfile
@@ -146,6 +148,125 @@ class SpoolTest(unittest.TestCase):
             self.assertIsNone(rows[1]["key"])
             self.assertEqual(list(Path(d).glob("*.jsonl")), [])
             self.assertEqual(s.take(), files)  # 못 보낸 .sending은 다음에 다시 가져감
+
+
+class FakeSink:
+    def __init__(self):
+        self.out = []
+        self.settled = 0
+
+    def send(self, topic, key, value):
+        self.out.append((topic, json.loads(value)))
+
+    def settle(self):
+        self.settled += 1
+
+    def gaps(self):
+        return [v for t, v in self.out if t == pr.GAP_TOPIC]
+
+
+class GapSurvivesRestartTest(unittest.TestCase):
+    """보충이 끝나기 전에 꺼져도 공백 기록이 남아야 한다."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log, pr.log = pr.log, lambda *a: None
+        self.addCleanup(setattr, pr, "log", self.log)
+
+    def make(self):
+        a = argparse.Namespace(
+            data_dir=self.tmp.name, producer_id="p", drop_at=None, mute_at=None, silence_sec=10
+        )
+        return pr.Collector(a, FakeSink(), ["KRW-BTC"])
+
+    def state(self, **kw):
+        (Path(self.tmp.name) / "p-state.json").write_text(json.dumps(kw), encoding="utf-8")
+
+    @staticmethod
+    def rows(*a):
+        return [{"market": "KRW-BTC", "timestamp": T, "sequential_id": 1}]
+
+    def recover(self, c, t):
+        """체결을 다시 받은 순간. 보충은 시작만 하고 돌지 않은 채로 둔다."""
+        c._spawn = lambda coro: coro.close()
+        c.last_ms["trade"] = t
+        c.on_recovered("trade", t)
+
+    def test_unfinished_backfill_is_resumed(self):
+        async def go():
+            self.state(last_ms={"trade": T - 1000}, planned=False)
+            c = self.make()
+            self.recover(c, T + 1000)
+            c.save_state()
+            self.assertEqual(c.sink.gaps(), [])  # 여기서 강제 종료
+
+            n = self.make()
+            self.assertEqual(n.pending["trade"]["start"], T + 1000)
+            self.assertEqual(len(n.backfilling), 1)
+            n._ticks = self.rows
+            n.resume_backfills()
+            await asyncio.gather(*n.tasks)
+            g = n.sink.gaps()
+            self.assertEqual(len(g), 1)
+            self.assertEqual((g[0]["gap_start_ms"], g[0]["gap_end_ms"]), (T - 1000, T + 1000))
+            self.assertEqual((g[0]["reason"], g[0]["backfilled_trades"]), ("PROCESS_RESTART", 1))
+            self.assertEqual(n.sink.settled, 1)
+            self.assertEqual(self.make().backfilling, [])  # 끝나면 상태에서도 빠짐
+
+        asyncio.run(go())
+
+    def test_planned_stop_keeps_unfinished_backfill(self):
+        async def go():
+            self.state(last_ms={"trade": T - 1000}, planned=False)
+            c = self.make()
+            c._ticks = lambda *a: [][1]  # 부르면 예외: 보충이 끝나지 못한 상황
+            c.last_ms["trade"] = T + 1000
+            c.on_recovered("trade", T + 1000)
+            await c.finish_tasks(timeout=5)
+            c.save_state(planned=True)
+            n = self.make()
+            self.assertEqual(len(n.backfilling), 1)
+            self.assertEqual(n.pending["trade"]["reason"], "PLANNED_STOP")
+
+        asyncio.run(go())
+
+    def test_slow_backfill_does_not_block_stop(self):
+        async def go():
+            c = self.make()
+
+            async def slow():
+                await asyncio.sleep(60)
+
+            c._spawn(slow())
+            await asyncio.wait_for(c.finish_tasks(timeout=0.05), timeout=5)
+            self.assertFalse(c.tasks)
+
+        asyncio.run(go())
+
+    def test_gap_start_kept_until_first_message(self):
+        """다시 켜진 뒤 아무것도 못 받고 또 꺼져도 처음 공백 시작을 잃지 않는다."""
+
+        async def go():
+            self.state(last_ms={"trade": T, "ticker": T + 5}, planned=False)
+            c = self.make()
+            c.last_ms["ticker"] = T + 9000
+            c.on_recovered("ticker", T + 9000)
+            c.save_state()
+            n = self.make()
+            self.assertEqual(n.pending["trade"]["start"], T)
+            self.assertEqual(n.pending["ticker"]["start"], T + 9000)
+
+        asyncio.run(go())
+
+    def test_old_state_file_still_read(self):
+        async def go():
+            self.state(last_ms={"trade": T}, planned=True, cause=None)
+            c = self.make()
+            self.assertEqual(c.backfilling, [])
+            self.assertEqual(c.pending["trade"]["reason"], "PLANNED_STOP")
+
+        asyncio.run(go())
 
 
 if __name__ == "__main__":

@@ -136,7 +136,7 @@ services:
       - --bootstrap=kafka-1:19092,kafka-2:19092,kafka-3:19092
       - --data-dir=/app/data/ingest
     volumes: ["../data/ingest:/app/data/ingest"]
-    # 종료 신호를 받으면 진행 중인 REST 보충을 마치고 계획 정지로 기록한다
+    # 종료 신호를 받으면 진행 중인 REST 보충을 최대 30초 기다리고(못 끝낸 것은 다음 실행이 이어받음) 계획 정지로 기록한다
     stop_grace_period: 90s
     healthcheck:
       # 상태 파일이 5초마다 갱신된다. 30초 넘게 멈춰 있으면 비정상
