@@ -1,0 +1,263 @@
+layer	table	status	pos	column	type	nullable	key	source	rule	meaning
+bronze	bronze_trade_raw	구현	1	value_json	STRING	N	-	kafka.value	M-001	메시지 원문(봉투 포함), 고치지 않음
+bronze	bronze_trade_raw	구현	2	kafka_topic	STRING	N	-	kafka.topic	M-001	토픽
+bronze	bronze_trade_raw	구현	3	kafka_partition	INT	N	K	kafka.partition	M-001	칸
+bronze	bronze_trade_raw	구현	4	kafka_offset	BIGINT	N	K	kafka.offset	M-001	칸 안의 행 번호
+bronze	bronze_trade_raw	구현	5	kafka_ts	TIMESTAMP	N	-	kafka.timestamp	M-001	Kafka 기록 시각
+bronze	bronze_trade_raw	구현	6	ingested_at	TIMESTAMP	N	-	(저장_시각)	M-001	Bronze 저장 시각(운영 정보, 다른 계층으로 넘기지 않음)
+bronze	bronze_trade_raw	구현	7	ingest_date	DATE	N	P	to_date(ingested_at,KST)	M-001	파티션(한국 날짜)
+bronze	bronze_trade_raw	구현	8	ingest_hour	INT	N	P	hour(ingested_at,KST)	M-001	파티션(한국 시)
+bronze	bronze_orderbook_raw	구현	1	value_json	STRING	N	-	kafka.value	M-001	메시지 원문(봉투 포함), 고치지 않음
+bronze	bronze_orderbook_raw	구현	2	kafka_topic	STRING	N	-	kafka.topic	M-001	토픽
+bronze	bronze_orderbook_raw	구현	3	kafka_partition	INT	N	K	kafka.partition	M-001	칸
+bronze	bronze_orderbook_raw	구현	4	kafka_offset	BIGINT	N	K	kafka.offset	M-001	칸 안의 행 번호
+bronze	bronze_orderbook_raw	구현	5	kafka_ts	TIMESTAMP	N	-	kafka.timestamp	M-001	Kafka 기록 시각
+bronze	bronze_orderbook_raw	구현	6	ingested_at	TIMESTAMP	N	-	(저장_시각)	M-001	Bronze 저장 시각(운영 정보, 다른 계층으로 넘기지 않음)
+bronze	bronze_orderbook_raw	구현	7	ingest_date	DATE	N	P	to_date(ingested_at,KST)	M-001	파티션(한국 날짜)
+bronze	bronze_orderbook_raw	구현	8	ingest_hour	INT	N	P	hour(ingested_at,KST)	M-001	파티션(한국 시)
+bronze	bronze_ticker_raw	구현	1	value_json	STRING	N	-	kafka.value	M-001	메시지 원문(봉투 포함), 고치지 않음
+bronze	bronze_ticker_raw	구현	2	kafka_topic	STRING	N	-	kafka.topic	M-001	토픽
+bronze	bronze_ticker_raw	구현	3	kafka_partition	INT	N	K	kafka.partition	M-001	칸
+bronze	bronze_ticker_raw	구현	4	kafka_offset	BIGINT	N	K	kafka.offset	M-001	칸 안의 행 번호
+bronze	bronze_ticker_raw	구현	5	kafka_ts	TIMESTAMP	N	-	kafka.timestamp	M-001	Kafka 기록 시각
+bronze	bronze_ticker_raw	구현	6	ingested_at	TIMESTAMP	N	-	(저장_시각)	M-001	Bronze 저장 시각(운영 정보, 다른 계층으로 넘기지 않음)
+bronze	bronze_ticker_raw	구현	7	ingest_date	DATE	N	P	to_date(ingested_at,KST)	M-001	파티션(한국 날짜)
+bronze	bronze_ticker_raw	구현	8	ingest_hour	INT	N	P	hour(ingested_at,KST)	M-001	파티션(한국 시)
+bronze	bronze_market_raw	구현	1	value_json	STRING	N	-	kafka.value	M-001	메시지 원문(봉투 포함), 고치지 않음
+bronze	bronze_market_raw	구현	2	kafka_topic	STRING	N	-	kafka.topic	M-001	토픽
+bronze	bronze_market_raw	구현	3	kafka_partition	INT	N	K	kafka.partition	M-001	칸
+bronze	bronze_market_raw	구현	4	kafka_offset	BIGINT	N	K	kafka.offset	M-001	칸 안의 행 번호
+bronze	bronze_market_raw	구현	5	kafka_ts	TIMESTAMP	N	-	kafka.timestamp	M-001	Kafka 기록 시각
+bronze	bronze_market_raw	구현	6	ingested_at	TIMESTAMP	N	-	(저장_시각)	M-001	Bronze 저장 시각(운영 정보, 다른 계층으로 넘기지 않음)
+bronze	bronze_market_raw	구현	7	ingest_date	DATE	N	P	to_date(ingested_at,KST)	M-001	파티션(한국 날짜)
+bronze	bronze_market_raw	구현	8	ingest_hour	INT	N	P	hour(ingested_at,KST)	M-001	파티션(한국 시)
+bronze	bronze_ingest_gap	구현	1	value_json	STRING	N	-	kafka.value	M-001	메시지 원문(봉투 포함), 고치지 않음
+bronze	bronze_ingest_gap	구현	2	kafka_topic	STRING	N	-	kafka.topic	M-001	토픽
+bronze	bronze_ingest_gap	구현	3	kafka_partition	INT	N	K	kafka.partition	M-001	칸
+bronze	bronze_ingest_gap	구현	4	kafka_offset	BIGINT	N	K	kafka.offset	M-001	칸 안의 행 번호
+bronze	bronze_ingest_gap	구현	5	kafka_ts	TIMESTAMP	N	-	kafka.timestamp	M-001	Kafka 기록 시각
+bronze	bronze_ingest_gap	구현	6	ingested_at	TIMESTAMP	N	-	(저장_시각)	M-001	Bronze 저장 시각(운영 정보, 다른 계층으로 넘기지 않음)
+bronze	bronze_ingest_gap	구현	7	ingest_date	DATE	N	P	to_date(ingested_at,KST)	M-001	파티션(한국 날짜)
+bronze	bronze_ingest_gap	구현	8	ingest_hour	INT	N	P	hour(ingested_at,KST)	M-001	파티션(한국 시)
+silver	silver_trade	규칙	1	market	STRING	N	K	payload.code|payload.market	M-004	마켓
+silver	silver_trade	규칙	2	sequential_id	BIGINT	N	K	payload.sequential_id	M-005	체결 번호(64비트 정수)
+silver	silver_trade	규칙	3	event_at	TIMESTAMP	N	-	payload.trade_timestamp|payload.timestamp(REST)	M-006	체결 시각(UTC)
+silver	silver_trade	규칙	4	sent_at	TIMESTAMP	Y	-	payload.timestamp(WS)	M-006	업비트 전송 시각(REST는 null)
+silver	silver_trade	규칙	5	received_at	TIMESTAMP	N	-	received_at_ms	M-006	수집기 수신 시각
+silver	silver_trade	규칙	6	price	DECIMAL(24,8)	N	-	payload.trade_price	M-007	체결 가격(원)
+silver	silver_trade	규칙	7	volume	DECIMAL(28,12)	N	-	payload.trade_volume	M-007	체결 수량
+silver	silver_trade	규칙	8	notional	DECIMAL(38,14)	N	-	price*volume	M-008	거래대금(원)
+silver	silver_trade	규칙	9	side	STRING	N	-	payload.ask_bid	M-009	BID 매수 주도 / ASK 매도 주도
+silver	silver_trade	규칙	10	best_ask_price	DECIMAL(24,8)	Y	-	payload.best_ask_price	M-010	체결 시점 최우선 매도가(REST는 null)
+silver	silver_trade	규칙	11	best_bid_price	DECIMAL(24,8)	Y	-	payload.best_bid_price	M-010	체결 시점 최우선 매수가(REST는 null)
+silver	silver_trade	규칙	12	stream_type	STRING	N	-	payload.stream_type|'REST'	M-010	SNAPSHOT / REALTIME / REST
+silver	silver_trade	규칙	13	source	STRING	N	-	source	M-003	upbit_ws / upbit_rest
+silver	silver_trade	규칙	14	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_trade	규칙	15	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
+silver	silver_trade	규칙	16	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_trade	규칙	17	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
+silver	silver_trade	규칙	18	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_orderbook	규칙	1	market	STRING	N	K	payload.code	M-004	마켓
+silver	silver_orderbook	규칙	2	event_at	TIMESTAMP	N	K	payload.timestamp	M-006	호가 시각(UTC)
+silver	silver_orderbook	규칙	3	received_at	TIMESTAMP	N	-	received_at_ms	M-006	수집기 수신 시각
+silver	silver_orderbook	규칙	4	total_ask_size	DECIMAL(28,12)	N	-	payload.total_ask_size	M-007	매도 총잔량
+silver	silver_orderbook	규칙	5	total_bid_size	DECIMAL(28,12)	N	-	payload.total_bid_size	M-007	매수 총잔량
+silver	silver_orderbook	규칙	6	best_ask_price	DECIMAL(24,8)	Y	-	units[0].ask_price	M-012	1줄 매도가(빈 줄이면 null)
+silver	silver_orderbook	규칙	7	best_bid_price	DECIMAL(24,8)	Y	-	units[0].bid_price	M-012	1줄 매수가(빈 줄이면 null)
+silver	silver_orderbook	규칙	8	ask_size_l1	DECIMAL(28,12)	Y	-	units[0].ask_size	M-012	1줄 매도 수량(빈 줄이면 null)
+silver	silver_orderbook	규칙	9	ask_size_l1_5	DECIMAL(36,12)	N	-	sum(units[0:5].ask_size)	M-013	1~5줄 매도 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	10	ask_size_l6_10	DECIMAL(36,12)	N	-	sum(units[5:10].ask_size)	M-013	6~10줄 매도 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	11	ask_size_l11_20	DECIMAL(36,12)	N	-	sum(units[10:20].ask_size)	M-013	11~20줄 매도 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	12	ask_size_l21_30	DECIMAL(36,12)	N	-	sum(units[20:30].ask_size)	M-013	21~30줄 매도 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	13	bid_size_l1	DECIMAL(28,12)	Y	-	units[0].bid_size	M-012	1줄 매수 수량(빈 줄이면 null)
+silver	silver_orderbook	규칙	14	bid_size_l1_5	DECIMAL(36,12)	N	-	sum(units[0:5].bid_size)	M-013	1~5줄 매수 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	15	bid_size_l6_10	DECIMAL(36,12)	N	-	sum(units[5:10].bid_size)	M-013	6~10줄 매수 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	16	bid_size_l11_20	DECIMAL(36,12)	N	-	sum(units[10:20].bid_size)	M-013	11~20줄 매수 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	17	bid_size_l21_30	DECIMAL(36,12)	N	-	sum(units[20:30].bid_size)	M-013	21~30줄 매수 수량 합(빈 줄 제외)
+silver	silver_orderbook	규칙	18	spread_bps	DOUBLE	Y	-	(ask1-bid1)/mid*10000	M-014	1줄 스프레드(한쪽이 비면 null)
+silver	silver_orderbook	규칙	19	imbalance_30	DOUBLE	Y	-	(bid합-ask합)/(bid합+ask합)	M-014	매수·매도 쏠림 -1~1
+silver	silver_orderbook	규칙	20	ask_width_bps	DOUBLE	Y	-	(마지막_유효_ask-ask1)/mid*10000	M-014	매도 쪽 가격 폭
+silver	silver_orderbook	규칙	21	bid_width_bps	DOUBLE	Y	-	(bid1-마지막_유효_bid)/mid*10000	M-014	매수 쪽 가격 폭
+silver	silver_orderbook	규칙	22	ask_max_level	INT	Y	-	argmax(ask_size)	M-015	수량이 가장 큰 매도 줄 위치(1~30, 같으면 앞줄)
+silver	silver_orderbook	규칙	23	bid_max_level	INT	Y	-	argmax(bid_size)	M-015	수량이 가장 큰 매수 줄 위치
+silver	silver_orderbook	규칙	24	ask_max_size	DECIMAL(28,12)	Y	-	max(ask_size)	M-015	그 줄의 수량
+silver	silver_orderbook	규칙	25	bid_max_size	DECIMAL(28,12)	Y	-	max(bid_size)	M-015	그 줄의 수량
+silver	silver_orderbook	규칙	26	n_ask_levels	INT	N	-	count(ask_price>0)	M-012	유효한 매도 줄 수
+silver	silver_orderbook	규칙	27	n_bid_levels	INT	N	-	count(bid_price>0)	M-012	유효한 매수 줄 수
+silver	silver_orderbook	규칙	28	stream_type	STRING	N	-	payload.stream_type	M-010	SNAPSHOT / REALTIME
+silver	silver_orderbook	규칙	29	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_orderbook	규칙	30	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
+silver	silver_orderbook	규칙	31	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_orderbook	규칙	32	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
+silver	silver_orderbook	규칙	33	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_ticker	규칙	1	market	STRING	N	K	payload.code	M-004	마켓
+silver	silver_ticker	규칙	2	event_at	TIMESTAMP	N	K	payload.timestamp	M-006	현재가 시각(UTC)
+silver	silver_ticker	규칙	3	content_hash	STRING	N	K	sha256(현재가_값들)	M-011	값이 같은 메시지만 중복으로 보기 위한 해시
+silver	silver_ticker	규칙	4	trade_at	TIMESTAMP	Y	-	payload.trade_timestamp	M-020	마지막 체결 시각(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	5	received_at	TIMESTAMP	N	-	received_at_ms	M-006	수집기 수신 시각
+silver	silver_ticker	규칙	6	trade_price	DECIMAL(24,8)	Y	-	payload.trade_price	M-020	현재가(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	7	opening_price	DECIMAL(24,8)	Y	-	payload.opening_price	M-020	시가(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	8	high_price	DECIMAL(24,8)	Y	-	payload.high_price	M-020	고가(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	9	low_price	DECIMAL(24,8)	Y	-	payload.low_price	M-020	저가(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	10	prev_closing_price	DECIMAL(24,8)	Y	-	payload.prev_closing_price	M-020	전일 종가(상장 뒤 첫 거래 전이면 null)
+silver	silver_ticker	규칙	11	signed_change_rate	DECIMAL(18,10)	N	-	payload.signed_change_rate	M-007	전일 대비 등락률
+silver	silver_ticker	규칙	12	acc_trade_volume	DECIMAL(28,12)	N	-	payload.acc_trade_volume	M-007	누적 거래량
+silver	silver_ticker	규칙	13	acc_trade_price	DECIMAL(38,14)	N	-	payload.acc_trade_price	M-007	누적 거래대금
+silver	silver_ticker	규칙	14	acc_trade_volume_24h	DECIMAL(28,12)	N	-	payload.acc_trade_volume_24h	M-007	24시간 거래량
+silver	silver_ticker	규칙	15	acc_trade_price_24h	DECIMAL(38,14)	N	-	payload.acc_trade_price_24h	M-007	24시간 거래대금
+silver	silver_ticker	규칙	16	market_state	STRING	N	-	payload.market_state	M-016	ACTIVE / PREDELISTING 등
+silver	silver_ticker	규칙	17	market_warning	STRING	N	-	payload.market_warning	M-016	NONE / CAUTION
+silver	silver_ticker	규칙	18	is_trading_suspended	BOOLEAN	N	-	payload.is_trading_suspended	M-016	거래 정지
+silver	silver_ticker	규칙	19	delisting_date	DATE	Y	-	payload.delisting_date{year,month,day}	M-016	상장 폐지 예정일
+silver	silver_ticker	규칙	20	stream_type	STRING	N	-	payload.stream_type	M-010	SNAPSHOT / REALTIME
+silver	silver_ticker	규칙	21	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_ticker	규칙	22	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
+silver	silver_ticker	규칙	23	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_ticker	규칙	24	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
+silver	silver_ticker	규칙	25	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_market_status	규칙	1	market	STRING	N	K	payload.market	M-004	마켓
+silver	silver_market_status	규칙	2	polled_at	TIMESTAMP	N	K	received_at_ms	M-006	조회 시각(UTC)
+silver	silver_market_status	규칙	3	korean_name	STRING	N	-	payload.korean_name	M-001	한글 이름
+silver	silver_market_status	규칙	4	english_name	STRING	N	-	payload.english_name	M-001	영문 이름
+silver	silver_market_status	규칙	5	is_warning	BOOLEAN	N	-	payload.market_event.warning	M-016	유의 종목
+silver	silver_market_status	규칙	6	caution_price_fluctuations	BOOLEAN	N	-	payload.market_event.caution.PRICE_FLUCTUATIONS	M-016	주의 표시
+silver	silver_market_status	규칙	7	caution_trading_volume_soaring	BOOLEAN	N	-	payload.market_event.caution.TRADING_VOLUME_SOARING	M-016	주의 표시
+silver	silver_market_status	규칙	8	caution_deposit_amount_soaring	BOOLEAN	N	-	payload.market_event.caution.DEPOSIT_AMOUNT_SOARING	M-016	주의 표시
+silver	silver_market_status	규칙	9	caution_global_price_differences	BOOLEAN	N	-	payload.market_event.caution.GLOBAL_PRICE_DIFFERENCES	M-016	주의 표시
+silver	silver_market_status	규칙	10	caution_concentration_of_small_accounts	BOOLEAN	N	-	payload.market_event.caution.CONCENTRATION_OF_SMALL_ACCOUNTS	M-016	주의 표시
+silver	silver_market_status	규칙	11	status_hash	STRING	N	-	sha256(이름·유의·주의_값)	M-016	상태가 바뀌었는지 보는 해시
+silver	silver_market_status	규칙	12	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_market_status	규칙	13	event_date	DATE	N	P	polled_at	M-006	파티션(UTC 날짜)
+silver	silver_market_status	규칙	14	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_market_status	규칙	15	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
+silver	silver_market_status	규칙	16	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_ingest_gap	규칙	1	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_ingest_gap	규칙	2	connection_id	STRING	Y	-	connection_id	M-017	끊긴 연결(재시작 공백은 null)
+silver	silver_ingest_gap	규칙	3	msg_type	STRING	N	-	msg_type	M-017	trade / orderbook / ticker
+silver	silver_ingest_gap	규칙	4	gap_start	TIMESTAMP	N	-	gap_start_ms	M-006	마지막 정상 수신
+silver	silver_ingest_gap	규칙	5	gap_end	TIMESTAMP	N	-	gap_end_ms	M-006	다시 받은 시각
+silver	silver_ingest_gap	규칙	6	gap_ms	BIGINT	N	-	gap_ms	M-017	공백 길이
+silver	silver_ingest_gap	규칙	7	reason	STRING	N	-	reason	M-017	공백 사유
+silver	silver_ingest_gap	규칙	8	fault_side	STRING	N	-	fault_side	M-017	UPBIT / LOCAL / UNKNOWN
+silver	silver_ingest_gap	규칙	9	restart_cause	STRING	Y	-	restart_cause	M-017	CRASH / HANG / PLANNED (초기 기록에는 없음)
+silver	silver_ingest_gap	규칙	10	pong_ok	BOOLEAN	Y	-	pong_ok	M-017	침묵 중 ping 응답
+silver	silver_ingest_gap	규칙	11	others_stalled	INT	N	-	others_stalled	M-017	함께 멈춘 연결 수
+silver	silver_ingest_gap	규칙	12	probe_upbit_ok	BOOLEAN	Y	-	probe_upbit_ok	M-017	업비트 REST 응답
+silver	silver_ingest_gap	규칙	13	probe_external_ok	BOOLEAN	Y	-	probe_external_ok	M-017	외부 응답
+silver	silver_ingest_gap	규칙	14	close_code_rcvd	STRING	Y	-	close_code_rcvd	M-017	받은 종료 코드
+silver	silver_ingest_gap	규칙	15	close_code_sent	STRING	Y	-	close_code_sent	M-017	보낸 종료 코드
+silver	silver_ingest_gap	규칙	16	server_ip	STRING	Y	-	server_ip	M-017	업비트 서버 주소
+silver	silver_ingest_gap	규칙	17	reconnect_attempts	INT	N	-	reconnect_attempts	M-017	재연결 시도 수
+silver	silver_ingest_gap	규칙	18	recoverable	BOOLEAN	N	-	recoverable	M-017	되살릴 수 있는가
+silver	silver_ingest_gap	규칙	19	backfilled_trades	INT	Y	-	backfilled_trades	M-017	REST로 채운 체결 수
+silver	silver_ingest_gap	규칙	20	backfill_failed_markets	INT	Y	-	backfill_failed_markets	M-017	REST 요청이 끝내 실패한 마켓 수(2026-11-29부터, 0이면 모두 받음)
+silver	silver_ingest_gap	규칙	21	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_ingest_gap	규칙	22	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
+silver	silver_ingest_gap	규칙	23	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_quarantine	규칙	1	source_table	STRING	N	K	(Bronze_테이블_이름)	M-018	어느 Bronze에서 왔나
+silver	silver_quarantine	규칙	2	reason_code	STRING	N	-	(품질_규칙)	M-018	걸린 규칙 중 첫 번째
+silver	silver_quarantine	규칙	3	raw_value	STRING	N	-	value_json	M-018	원문
+silver	silver_quarantine	규칙	4	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_quarantine	규칙	5	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
+silver	silver_quarantine	규칙	6	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_duplicate	규칙	1	source_table	STRING	N	K	(Bronze_테이블_이름)	M-011	어느 Bronze에서 왔나
+silver	silver_duplicate	규칙	2	key_text	STRING	N	-	(중복_키)	M-011	중복된 키
+silver	silver_duplicate	규칙	3	kept_offset	BIGINT	N	-	min(kafka_offset)	M-011	남긴 행의 오프셋(같은 칸)
+silver	silver_duplicate	규칙	4	raw_value	STRING	N	-	value_json	M-021	빠진 행의 원문
+silver	silver_duplicate	규칙	5	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_duplicate	규칙	6	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
+silver	silver_duplicate	규칙	7	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_excluded	규칙	1	source_table	STRING	N	K	(Bronze_테이블_이름)	M-003	어느 Bronze에서 왔나
+silver	silver_excluded	규칙	2	producer_id	STRING	N	-	producer_id	M-003	시험용 수집기 이름
+silver	silver_excluded	규칙	3	raw_value	STRING	N	-	value_json	M-021	빠진 행의 원문
+silver	silver_excluded	규칙	4	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
+silver	silver_excluded	규칙	5	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
+silver	silver_excluded	규칙	6	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
+gold	fact_candle_1m	초안	1	market	STRING	N	K	silver_trade.market	G-001	마켓
+gold	fact_candle_1m	초안	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
+gold	fact_candle_1m	초안	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	그 시각에 유효한 마켓 행
+gold	fact_candle_1m	초안	4	date_sk	INT	N	-	minute_start(KST)	G-006	날짜 키
+gold	fact_candle_1m	초안	5	minute_sk	INT	N	-	minute_start(KST)	G-006	분 키
+gold	fact_candle_1m	초안	6	open	DECIMAL(24,8)	N	-	first(price)	G-002	시가
+gold	fact_candle_1m	초안	7	high	DECIMAL(24,8)	N	-	max(price)	G-002	고가
+gold	fact_candle_1m	초안	8	low	DECIMAL(24,8)	N	-	min(price)	G-002	저가
+gold	fact_candle_1m	초안	9	close	DECIMAL(24,8)	N	-	last(price)	G-002	종가
+gold	fact_candle_1m	초안	10	volume	DECIMAL(38,12)	N	-	sum(volume)	G-002	거래량
+gold	fact_candle_1m	초안	11	notional	DECIMAL(38,14)	N	-	sum(notional)	G-002	거래대금
+gold	fact_candle_1m	초안	12	buy_volume	DECIMAL(38,12)	N	-	sum(volume),side=BID	G-002	매수 주도 거래량
+gold	fact_candle_1m	초안	13	sell_volume	DECIMAL(38,12)	N	-	sum(volume),side=ASK	G-002	매도 주도 거래량
+gold	fact_candle_1m	초안	14	trade_count	INT	N	-	count(*)	G-002	체결 건수
+gold	fact_candle_1m	초안	15	vwap	DECIMAL(24,8)	Y	-	notional/volume	G-002	거래량 가중 평균가
+gold	fact_candle_1m	초안	16	is_filled	BOOLEAN	N	-	체결_없음	G-003	직전 종가로 채운 분
+gold	fact_candle_1m	초안	17	has_gap	BOOLEAN	N	-	silver_ingest_gap_겹침	G-004	수집 공백이 걸친 분
+gold	fact_candle_1m	초안	18	revision	INT	N	-	재계산_횟수	G-007	값이 바뀔 때마다 증가
+gold	fact_candle_1m	초안	19	computed_by	STRING	N	-	계산_경로	G-007	stream / daily_recompute / rest_backfill
+gold	fact_candle_1m	초안	20	src_min_event_at	TIMESTAMP	Y	-	min(event_at)	G-008	이 분에 쓴 첫 체결 시각(추적용)
+gold	fact_candle_1m	초안	21	src_max_event_at	TIMESTAMP	Y	-	max(event_at)	G-008	이 분에 쓴 마지막 체결 시각
+gold	fact_candle_1m	초안	22	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
+gold	fact_orderbook_1m	초안	1	market	STRING	N	K	silver_orderbook.market	G-001	마켓
+gold	fact_orderbook_1m	초안	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
+gold	fact_orderbook_1m	초안	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	마켓 행
+gold	fact_orderbook_1m	초안	4	spread_bps_avg	DOUBLE	Y	-	avg(spread_bps)	G-009	1분 평균 스프레드
+gold	fact_orderbook_1m	초안	5	spread_bps_max	DOUBLE	Y	-	max(spread_bps)	G-009	1분 최대 스프레드
+gold	fact_orderbook_1m	초안	6	imbalance_close	DOUBLE	Y	-	last(imbalance_30)	G-009	1분 마지막 쏠림
+gold	fact_orderbook_1m	초안	7	imbalance_avg	DOUBLE	Y	-	avg(imbalance_30)	G-009	1분 평균 쏠림
+gold	fact_orderbook_1m	초안	8	bid_size_l1_5_close	DECIMAL(36,12)	Y	-	last(bid_size_l1_5)	G-009	1분 마지막 매수 1~5줄 합
+gold	fact_orderbook_1m	초안	9	ask_size_l1_5_close	DECIMAL(36,12)	Y	-	last(ask_size_l1_5)	G-009	1분 마지막 매도 1~5줄 합
+gold	fact_orderbook_1m	초안	10	snapshot_count	INT	N	-	count(*)	G-009	호가 메시지 수
+gold	fact_orderbook_1m	초안	11	last_event_at	TIMESTAMP	N	-	max(event_at)	G-008	마지막 호가 시각(추적·호가 나이)
+gold	fact_orderbook_1m	초안	12	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
+gold	dim_market	초안	1	market_sk	BIGINT	N	K	xxhash64(market,valid_from)	G-005	대리 키(다시 만들어도 같은 값)
+gold	dim_market	초안	2	market	STRING	N	-	silver_market_status.market	G-005	마켓
+gold	dim_market	초안	3	base_asset	STRING	N	-	split(market)	G-005	코인
+gold	dim_market	초안	4	quote_currency	STRING	N	-	split(market)	G-005	KRW
+gold	dim_market	초안	5	korean_name	STRING	N	-	korean_name	G-005	한글 이름
+gold	dim_market	초안	6	english_name	STRING	N	-	english_name	G-005	영문 이름
+gold	dim_market	초안	7	is_warning	BOOLEAN	N	-	is_warning	G-005	유의 종목
+gold	dim_market	초안	8	caution_flags	ARRAY<STRING>	N	-	caution_*	G-005	켜진 주의(이름순)
+gold	dim_market	초안	9	valid_from	TIMESTAMP	N	-	min(polled_at)	G-005	유효 시작
+gold	dim_market	초안	10	valid_to	TIMESTAMP	Y	-	다음_valid_from	G-005	유효 끝(현재는 null)
+gold	dim_market	초안	11	is_current	BOOLEAN	N	-	valid_to_is_null	G-005	현재 행
+gold	recon_row_count	규칙	1	step	STRING	N	K	(단계_이름)	G-010	어느 단계의 개수인가
+gold	recon_row_count	규칙	2	table_name	STRING	N	K	(표_이름)	G-010	대상 표
+gold	recon_row_count	규칙	3	bucket	STRING	N	K	(구분)	G-010	들어온 것 / 남은 것 / 빠진 사유
+gold	recon_row_count	규칙	4	row_count	BIGINT	N	-	count(*)	G-010	행 수
+gold	recon_row_count	규칙	5	is_balanced	BOOLEAN	N	-	들어온_것=남은_것+빠진_것	G-010	개수가 맞는가
+ai_ready	feat_market_1m	초안	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
+ai_ready	feat_market_1m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분
+ai_ready	feat_market_1m	초안	3	ret_1m	DOUBLE	Y	-	ln(close[t]/close[t-1])	A-002	1분 수익률
+ai_ready	feat_market_1m	초안	4	ret_5m	DOUBLE	Y	-	ln(close[t]/close[t-5])	A-002	5분 수익률
+ai_ready	feat_market_1m	초안	5	ret_15m	DOUBLE	Y	-	ln(close[t]/close[t-15])	A-002	15분 수익률
+ai_ready	feat_market_1m	초안	6	rv_15m	DOUBLE	Y	-	std(ret_1m,15)	A-002	15분 변동성
+ai_ready	feat_market_1m	초안	7	range_1m	DOUBLE	Y	-	(high-low)/close	A-002	1분 변동 폭
+ai_ready	feat_market_1m	초안	8	vol_ratio_60	DOUBLE	Y	-	volume/avg(volume,60_이전)	A-002	거래량 급증
+ai_ready	feat_market_1m	초안	9	trade_count_ratio_60	DOUBLE	Y	-	count/avg(count,60_이전)	A-002	체결 빈도 급증
+ai_ready	feat_market_1m	초안	10	buy_ratio_1m	DOUBLE	Y	-	buy_volume/volume	A-002	1분 매수 비율
+ai_ready	feat_market_1m	초안	11	buy_ratio_5m	DOUBLE	Y	-	buy_volume/volume(5분)	A-002	5분 매수 비율
+ai_ready	feat_market_1m	초안	12	spread_bps_avg	DOUBLE	Y	-	fact_orderbook_1m	A-003	1분 평균 스프레드
+ai_ready	feat_market_1m	초안	13	imbalance_close	DOUBLE	Y	-	fact_orderbook_1m	A-003	1분 마지막 쏠림
+ai_ready	feat_market_1m	초안	14	btc_ret_1m	DOUBLE	Y	-	KRW-BTC.ret_1m	A-002	BTC 수익률
+ai_ready	feat_market_1m	초안	15	btc_rv_15m	DOUBLE	Y	-	KRW-BTC.rv_15m	A-002	BTC 변동성
+ai_ready	feat_market_1m	초안	16	mkt_rv_15m	DOUBLE	Y	-	median(rv_15m)	A-002	시장 변동성
+ai_ready	feat_market_1m	초안	17	corr_btc_60	DOUBLE	Y	-	corr(ret_1m,60)	A-002	BTC와의 상관
+ai_ready	feat_market_1m	초안	18	hour_kst	INT	N	-	minute_start(KST)	A-002	시
+ai_ready	feat_market_1m	초안	19	is_weekend	BOOLEAN	N	-	minute_start(KST)	A-002	주말
+ai_ready	feat_market_1m	초안	20	ob_age_sec	DOUBLE	Y	-	분_끝-last_event_at	A-003	마지막 호가의 나이
+ai_ready	feat_market_1m	초안	21	ob_missing	BOOLEAN	N	-	호가_없음·오래됨·공백	A-003	호가를 쓸 수 없음
+ai_ready	feat_market_1m	초안	22	is_valid	BOOLEAN	N	-	과거_60분_공백_없음	A-004	학습에 쓸 수 있는 분
+ai_ready	feat_market_1m	초안	23	feature_version	STRING	N	-	'v1'	A-005	피처 정의 버전
+ai_ready	label_vol_5m	초안	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
+ai_ready	label_vol_5m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분
+ai_ready	label_vol_5m	초안	3	future_range	DOUBLE	Y	-	(max(high)-min(low))/close,_다음_5분	A-006	다음 5분 변동 폭
+ai_ready	label_vol_5m	초안	4	label	INT	Y	-	future_range>=threshold	A-006	1 급변동 / 0 / null 판정 불가
+ai_ready	label_vol_5m	초안	5	threshold_version	STRING	N	-	학습셋_버전	A-006	임계값을 정한 학습셋
+ai_ready	train_dataset	초안	1	market	STRING	N	K	feat_market_1m	A-001	마켓
+ai_ready	train_dataset	초안	2	minute_start	TIMESTAMP	N	K	feat_market_1m	A-001	기준 분
+ai_ready	train_dataset	초안	3	split	STRING	N	-	시간순	A-007	train / val / test
+ai_ready	train_dataset	초안	4	label	INT	N	-	label_vol_5m.label	A-006	정답
+ai_ready	train_dataset	초안	5	dataset_version	STRING	N	-	manifest	A-005	학습셋 버전
+ai_ready	recon_row_count_ml	초안	1	step	STRING	N	K	(단계_이름)	A-008	어느 단계의 개수인가
+ai_ready	recon_row_count_ml	초안	2	table_name	STRING	N	K	(표_이름)	A-008	대상 표
+ai_ready	recon_row_count_ml	초안	3	bucket	STRING	N	K	(구분)	A-008	들어온 것 / 남은 것 / 빠진 사유
+ai_ready	recon_row_count_ml	초안	4	row_count	BIGINT	N	-	count(*)	A-008	행 수
+ai_ready	recon_row_count_ml	초안	5	is_balanced	BOOLEAN	N	-	들어온_것=남은_것+빠진_것	A-008	개수가 맞는가

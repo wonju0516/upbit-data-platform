@@ -1,0 +1,22 @@
+layer	table	status	grain
+bronze	bronze_trade_raw	구현	Kafka 메시지 1건
+bronze	bronze_orderbook_raw	구현	Kafka 메시지 1건
+bronze	bronze_ticker_raw	구현	Kafka 메시지 1건
+bronze	bronze_market_raw	구현	Kafka 메시지 1건
+bronze	bronze_ingest_gap	구현	Kafka 메시지 1건
+silver	silver_trade	규칙	체결 1건
+silver	silver_orderbook	규칙	호가 메시지 1건
+silver	silver_ticker	규칙	현재가 메시지 1건
+silver	silver_market_status	규칙	마켓 × 조회 1회
+silver	silver_ingest_gap	규칙	연결 하나의 공백 1건
+silver	silver_quarantine	규칙	격리 1건
+silver	silver_duplicate	규칙	제거한 중복 1건
+silver	silver_excluded	규칙	제외한 행 1건
+gold	fact_candle_1m	초안	마켓 × 1분
+gold	fact_orderbook_1m	초안	마켓 × 1분
+gold	dim_market	초안	마켓 × 상태 유효 기간
+gold	recon_row_count	규칙	단계 × 표 × 구분
+ai_ready	feat_market_1m	초안	마켓 × 1분
+ai_ready	label_vol_5m	초안	마켓 × 1분
+ai_ready	train_dataset	초안	마켓 × 1분
+ai_ready	recon_row_count_ml	초안	단계 × 표 × 구분

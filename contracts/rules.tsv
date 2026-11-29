@@ -1,0 +1,40 @@
+id	name	rule	evidence	status
+M-001	원문 보존	Bronze는 Kafka 원문을 그대로 둔다. Silver의 이름 칸도 값을 고치지 않는다	04 3절	확정
+M-002	추적	Silver의 모든 행에 src_topic·src_partition·src_offset을 둔다. 이 셋이 원천 행 번호다	Bronze 11칸 모두 오프셋이 빠짐·중복 0 (bronze_check, 2026-11-29)	제안
+M-003	시험 제외	producer_id가 producer-a가 아닌 행은 제외하고 제외 건수를 센다. Bronze = Silver + 격리 + 중복 + 제외	체결 중 시험용 수집기 8개의 42,136건	제안
+M-004	마켓 키	WS payload.code와 REST payload.market을 market으로 통일하고 봉투 market과 같은지 검사. KRW-로 시작해야 함	두 이름이 섞여 있음을 실측	제안
+M-005	64비트 정수	sequential_id는 BIGINT로만 읽는다	값이 2^53을 넘음	확정
+M-006	시각	epoch ms를 TIMESTAMP(UTC)로. 체결 시각은 WS trade_timestamp, REST timestamp. event_date는 세션 시간대와 무관하게 epoch ms에서 계산	REST 체결 3,576건에 trade_timestamp 없음. 체결 번호 앞 13자리와 체결 시각 불일치 0건	제안
+M-007	숫자	JSON 숫자에서 바로 DECIMAL로. 먼저 DECIMAL(38,18)로 읽어 목표 타입으로 바꿨을 때 값이 달라지면 격리(체결)	실측 최대: 가격 정수 8자리·소수 6자리, 수량 정수 12자리·소수 8자리, acc_trade_price 소수 14자리	제안
+M-008	거래대금 정밀도	notional = DECIMAL(16,6) 가격 × DECIMAL(21,8) 수량 → DECIMAL(38,14). 좁힌 값이 원래와 다르면 격리	DECIMAL(24,8)×DECIMAL(28,12)는 Spark가 DECIMAL(38,6)으로 잘라 냄. 좁힌 타입의 손실은 1,708,844건 중 0건	제안
+M-009	방향 코드	side는 BID / ASK만. 다른 값은 격리	실측 값 2개뿐	확정
+M-010	수신 종류	stream_type이 없으면 REST. REST에 없는 최우선 호가는 null로 둔다(채우지 않음)	REST 체결에는 stream_type·best_* 없음	제안
+M-011	중복	같은 키에서 오프셋이 가장 작은 행만 남기고 나머지는 silver_duplicate에 기록. 키: 체결 (market, sequential_id), 호가 (market, event_at), 현재가 (market, event_at, content_hash), 마켓 (market, polled_at)	체결 키 1,706,531개 값 충돌 0. 호가 키 중복 606개 내용 다름 0. 현재가는 (market, timestamp)만 쓰면 값이 다른 키 20,395개	제안
+M-012	빈 호가 줄	가격이 0보다 큰 줄만 유효. 1줄이 비면 최우선 값은 null. 한쪽이 빈 호가는 정상으로 남김	호가 표본 553,031건 중 매수 30줄 미만 284건, 1줄 매수가 0인 것 7건. 줄 수는 늘 30	제안
+M-013	구간 합	1~5, 6~10, 11~20, 21~30줄 수량 합(유효 줄만)	09 4절 D안	확정
+M-014	호가 비율	mid = (ask1+bid1)/2. 한쪽이 비거나 분모가 0이면 null	M-012	제안
+M-015	최대 줄	수량이 같으면 앞줄을 고른다(결과 고정)	재현을 위해	제안
+M-016	상태 값	원천 코드·참거짓을 그대로. delisting_date는 {year,month,day} 묶음을 DATE로	표본에서 null 482,847건·묶음 7,605건	제안
+M-017	공백 기록	수집기가 남긴 값을 그대로. 없는 칸은 null	14건 중 4건에 restart_cause 칸이 없음(초기 시험)	제안
+M-018	격리	품질 규칙에 걸리면 첫 번째 사유 코드와 원문을 남기고 처리는 계속. 고쳐서 넣지 않음	09 4절	확정
+M-019	재현	Silver·Gold 본문에 실행 시각을 넣지 않는다. 순서는 (src_partition, src_offset)으로 고정. 실행 시각·코드 버전은 원장과 Delta 커밋 기록에 남긴다	사용자 요구 2026-11-29	제안
+M-020	첫 거래 전	상장 뒤 첫 거래 전의 현재가는 가격·체결 시각이 null이어도 정상 행으로 남긴다. 값을 채우지 않는다. 타입은 M-007과 같다	KRW-HAEDAL 상장 때 2건(2026-11-27). 처음 규칙으로는 SCHEMA_INVALID로 잘못 격리됨	제안
+M-021	빠진 행 보관	Silver에 못 들어간 행(중복·격리·제외)은 버리지 않고 원문과 함께 따로 둔다. 표는 data/ 아래에만 두고 GitHub에 올리지 않으며, 개수만 기록에 남긴다	사용자 요구 2026-11-29	확정
+G-001	분 나누기	event_at을 1분으로 내림(UTC)	04 5.1절	확정
+G-002	캔들	정렬은 (event_at, sequential_id). 시가 첫, 종가 마지막	04 5.1절	확정
+G-003	빈 분	체결이 없으면 직전 종가로 채우고 is_filled	04 5.1절	확정
+G-004	공백 분	체결 공백과 겹치면 has_gap. REST로 다 채운 공백을 어떻게 표시할지는 미정	-	미정
+G-005	마켓 차원	status_hash가 바뀔 때만 새 행(SCD2). 대리 키는 내용 해시라 다시 만들어도 같음	04 5.3절	제안
+G-006	날짜·분 키	KST 기준	04 5.4절	확정
+G-007	다시 계산	값이 바뀐 행만 revision 증가	04 5.1절	확정
+G-008	추적	집계 행은 원천 행 하나로 못 거슬러 가므로 쓴 체결의 시각 범위를 남기고 (market, 범위)로 Silver를 찾는다	M-002를 집계에 맞춤	제안
+G-009	호가 1분 묶기	평균·최대·마지막 값	09 11절	미정
+G-010	계층별 개수	Bronze = Silver + 중복 + 격리 + 제외. Silver 체결 수 = Gold 캔들 trade_count 합. 다르면 실패	사용자 요구 2026-11-29	확정
+A-001	행 단위	캔들의 (market, minute_start)마다 1행	04 6절	확정
+A-002	피처	t분이 끝난 시점까지의 값만	05 2절	확정
+A-003	호가 붙이기	그 분이 끝나기 전 마지막 호가만. 오래됨 기준은 미정	04 6.1절	미정
+A-004	쓸 수 있는 분	과거 60분이 모두 있고 공백이 없음	05 2절	확정
+A-005	버전	feature_version·dataset_version과 원천 Delta 버전을 manifest에 남김	04 6.3절	확정
+A-006	정답	다음 5분 변동 폭, 임계값은 train 구간에서만	05 3절	확정
+A-007	나누기	시간순 70/15/15, 경계 10분 제외	05 3절	확정
+A-008	계층별 개수	캔들 행 수 = 피처 행 수. 피처 행 수 = 학습에 쓴 행 + 빠진 행(사유별)	사용자 요구 2026-11-29	확정
