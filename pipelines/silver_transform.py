@@ -17,7 +17,7 @@ KEYS = {  # M-011
     "silver_orderbook": ["market", "event_at"],
     "silver_ticker": ["market", "event_at", "content_hash"],
     "silver_market_status": ["market", "polled_at"],
-    "silver_ingest_gap": ["src_partition", "src_offset"],
+    "silver_ingest_gap": ["producer_id", "msg_type", "gap_start", "gap_end"],
 }
 TRACE = ["src_topic", "src_partition", "src_offset"]
 

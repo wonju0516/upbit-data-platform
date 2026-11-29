@@ -131,11 +131,11 @@ silver	silver_market_status	규칙	13	event_date	DATE	N	P	polled_at	M-006	파티
 silver	silver_market_status	규칙	14	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_market_status	규칙	15	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
 silver	silver_market_status	규칙	16	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
-silver	silver_ingest_gap	규칙	1	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_ingest_gap	규칙	1	producer_id	STRING	N	K	producer_id	M-003	수집기 이름
 silver	silver_ingest_gap	규칙	2	connection_id	STRING	Y	-	connection_id	M-017	끊긴 연결(재시작 공백은 null)
-silver	silver_ingest_gap	규칙	3	msg_type	STRING	N	-	msg_type	M-017	trade / orderbook / ticker
-silver	silver_ingest_gap	규칙	4	gap_start	TIMESTAMP	N	-	gap_start_ms	M-006	마지막 정상 수신
-silver	silver_ingest_gap	규칙	5	gap_end	TIMESTAMP	N	-	gap_end_ms	M-006	다시 받은 시각
+silver	silver_ingest_gap	규칙	3	msg_type	STRING	N	K	msg_type	M-017	trade / orderbook / ticker
+silver	silver_ingest_gap	규칙	4	gap_start	TIMESTAMP	N	K	gap_start_ms	M-006	마지막 정상 수신
+silver	silver_ingest_gap	규칙	5	gap_end	TIMESTAMP	N	K	gap_end_ms	M-006	다시 받은 시각
 silver	silver_ingest_gap	규칙	6	gap_ms	BIGINT	N	-	gap_ms	M-017	공백 길이
 silver	silver_ingest_gap	규칙	7	reason	STRING	N	-	reason	M-017	공백 사유
 silver	silver_ingest_gap	규칙	8	fault_side	STRING	N	-	fault_side	M-017	UPBIT / LOCAL / UNKNOWN
@@ -152,8 +152,8 @@ silver	silver_ingest_gap	규칙	18	recoverable	BOOLEAN	N	-	recoverable	M-017	되
 silver	silver_ingest_gap	규칙	19	backfilled_trades	INT	Y	-	backfilled_trades	M-017	REST로 채운 체결 수
 silver	silver_ingest_gap	규칙	20	backfill_failed_markets	INT	Y	-	backfill_failed_markets	M-017	REST 요청이 끝내 실패한 마켓 수(2026-11-29부터, 0이면 모두 받음)
 silver	silver_ingest_gap	규칙	21	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
-silver	silver_ingest_gap	규칙	22	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
-silver	silver_ingest_gap	규칙	23	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
+silver	silver_ingest_gap	규칙	22	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
+silver	silver_ingest_gap	규칙	23	src_offset	BIGINT	N	-	kafka_offset	M-002	원천 행 번호(오프셋)
 silver	silver_quarantine	규칙	1	source_table	STRING	N	K	(Bronze_테이블_이름)	M-018	어느 Bronze에서 왔나
 silver	silver_quarantine	규칙	2	reason_code	STRING	N	-	(품질_규칙)	M-018	걸린 규칙 중 첫 번째
 silver	silver_quarantine	규칙	3	raw_value	STRING	N	-	value_json	M-018	원문
