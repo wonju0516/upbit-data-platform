@@ -42,8 +42,8 @@ x-kafka-env: &kafka-env
   # 보관 3일 (09 2절)
   KAFKA_LOG_RETENTION_HOURS: 72
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-  # 브로커당 힙 1GB. 1단계에서 메모리를 재서 조정 (WSL 한도 15GB, 09 9-1절)
-  KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+  # 브로커당 힙 768MB. 10배·체결 30배 부하로 한 대 시험한 값(09 M25). 되돌릴 기준은 notes/02, 되돌리려면 1g로
+  KAFKA_HEAP_OPTS: -Xms768m -Xmx768m
 
 # HDFS (NameNode 1 + DataNode 3, 복제 3). 근거: 09 3절. 힙·상한은 시작값이고 실측으로 조정
 x-hadoop: &hadoop
