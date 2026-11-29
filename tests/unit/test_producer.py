@@ -59,14 +59,38 @@ class ClassifyFaultTest(unittest.TestCase):
 
 
 class TicksTest(unittest.TestCase):
+    def day(self, ms):
+        return pr.dt.datetime.fromtimestamp(ms / 1000, pr.dt.timezone.utc).date()
+
     def test_params_today(self):
-        p = pr.ticks_params("KRW-BTC", T, T + 60_000, None)
+        p = pr.ticks_params("KRW-BTC", self.day(T), "03:04:05", T + 60_000, None)
         self.assertEqual(p, {"market": "KRW-BTC", "count": 500, "to": "03:04:05"})
 
     def test_params_days_ago_and_cursor(self):
-        p = pr.ticks_params("KRW-BTC", T - DAY, T, 42)
-        self.assertEqual(p["days_ago"], 1)
-        self.assertEqual(p["cursor"], 42)
+        p = pr.ticks_params("KRW-BTC", self.day(T - DAY), None, T, 42)
+        self.assertEqual(p, {"market": "KRW-BTC", "count": 500, "days_ago": 1, "cursor": 42})
+
+    def test_days_same_day(self):
+        self.assertEqual(pr.utc_days(T, T + 16_000), [(self.day(T), "03:04:24")])
+
+    def test_days_cross_utc_midnight(self):
+        """한국 오전 9시(UTC 자정)를 걸친 공백은 전날도 물어야 한다."""
+        mid = T - T % DAY
+        got = pr.utc_days(mid - 8_000, mid + 8_000)
+        self.assertEqual(got, [(self.day(mid), "00:00:11"), (self.day(mid - DAY), None)])
+
+    def test_days_three_days(self):
+        got = pr.utc_days(T - 2 * DAY, T)
+        self.assertEqual([d for d, _ in got], [self.day(T - n * DAY) for n in range(3)])
+        self.assertEqual([to for _, to in got][1:], [None, None])
+
+    def test_days_margin_reaches_previous_day(self):
+        mid = T - T % DAY
+        self.assertEqual(len(pr.utc_days(mid + 500, mid + 9_000)), 2)
+
+    def test_days_end_rounds_past_midnight(self):
+        mid = T - T % DAY
+        self.assertEqual(pr.utc_days(mid - 9_000, mid - 2_500), [(self.day(mid - 1), None)])
 
     def test_in_window_uses_margin(self):
         rows = [{"timestamp": t} for t in (997, 1000, 1500, 2000, 2003)] + [{"x": 1}]

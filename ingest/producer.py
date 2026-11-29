@@ -108,12 +108,33 @@ def classify_fault(
     return "UNKNOWN"
 
 
-def ticks_params(market: str, end_ms: int, now_ms: int, cursor: int | None) -> dict:
-    """REST 체결 이력 요청 값. to는 UTC 시각, 오늘(UTC)이 아니면 days_ago를 붙인다."""
-    end = dt.datetime.fromtimestamp(end_ms / 1000, dt.timezone.utc)
+def utc_days(start_ms: int, end_ms: int, margin_ms: int = 2000) -> list[tuple[dt.date, str | None]]:
+    """공백을 UTC 날짜별로 나눈다 (늦은 날짜부터). REST 체결 이력은 하루 안에서만 이어진다.
+
+    to는 그 시각 바로 앞까지만 준다. 하루를 끝까지 받을 날은 to를 두지 않는다.
+    """
+    lo = dt.datetime.fromtimestamp((start_ms - margin_ms) / 1000, dt.timezone.utc)
+    hi = dt.datetime.fromtimestamp((end_ms + margin_ms) / 1000, dt.timezone.utc)
+    # to는 초 단위라 1초를 올려 마지막 초의 체결까지 받는다
+    up = hi + dt.timedelta(seconds=1)
+    out: list[tuple[dt.date, str | None]] = []
+    day = hi.date()
+    while day >= lo.date():
+        last = day == hi.date() and up.date() == day
+        out.append((day, up.strftime("%H:%M:%S") if last else None))
+        day -= dt.timedelta(days=1)
+    return out
+
+
+def ticks_params(
+    market: str, day: dt.date, to: str | None, now_ms: int, cursor: int | None
+) -> dict:
+    """REST 체결 이력 요청 값. 오늘(UTC)이 아니면 days_ago를 붙인다."""
     today = dt.datetime.fromtimestamp(now_ms / 1000, dt.timezone.utc).date()
-    p: dict = {"market": market, "count": TICKS_PAGE, "to": end.strftime("%H:%M:%S")}
-    days = (today - end.date()).days
+    p: dict = {"market": market, "count": TICKS_PAGE}
+    if to is not None:
+        p["to"] = to
+    days = (today - day).days
     if days > 0:
         p["days_ago"] = days
     if cursor is not None:
@@ -511,39 +532,53 @@ class Collector:
         )
         log(
             f"공백 기록 {rec['msg_type']} {rec['gap_ms'] / 1000:.1f}초 {rec['reason']} "
-            f"→ {rec['fault_side']} (보충 {rec['backfilled_trades']})"
+            f"→ {rec['fault_side']} (보충 {rec['backfilled_trades']}, "
+            f"못 받은 마켓 {rec.get('backfill_failed_markets')})"
         )
 
     async def backfill(self, rec: dict) -> None:
         """공백 구간의 체결을 마켓마다 REST로 다시 받아 source=upbit_rest로 보낸다."""
         start, end = rec["gap_start_ms"], rec["gap_end_ms"]
         total = 0
+        failed: set[str] = set()
         for code in list(self.codes):
-            cursor = None
-            while True:
-                await self.rest_limiter.wait()
-                rows = await asyncio.to_thread(self._ticks, code, end, cursor)
-                if rows is None:
-                    break
-                t = now_ms()
-                for r in in_window(rows, start, end):
-                    raw = json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode()
-                    self.sink.send(
-                        TOPICS["trade"],
-                        code,
-                        envelope(
-                            "upbit_rest", "trade", code, self.a.producer_id, "rest-backfill", t, raw
-                        ),
-                    )
-                    total += 1
-                if not need_more(rows, start):
-                    break
-                cursor = rows[-1].get("sequential_id")
+            for day, to in utc_days(start, end):
+                cursor = None
+                while True:
+                    await self.rest_limiter.wait()
+                    rows = await asyncio.to_thread(self._ticks, code, day, to, cursor)
+                    if rows is None:
+                        failed.add(code)
+                        break
+                    t = now_ms()
+                    for r in in_window(rows, start, end):
+                        raw = json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode()
+                        self.sink.send(
+                            TOPICS["trade"],
+                            code,
+                            envelope(
+                                "upbit_rest",
+                                "trade",
+                                code,
+                                self.a.producer_id,
+                                "rest-backfill",
+                                t,
+                                raw,
+                            ),
+                        )
+                        total += 1
+                    if not need_more(rows, start):
+                        break
+                    cursor = rows[-1].get("sequential_id")
         rec["backfilled_trades"] = total
+        # 요청이 하나라도 끝내 실패하면 그 마켓은 덜 채워졌을 수 있다
+        rec["backfill_failed_markets"] = len(failed)
         self.publish_gap(rec)
 
-    def _ticks(self, code: str, end_ms: int, cursor: int | None) -> list[dict] | None:
-        params = ticks_params(code, end_ms + 2000, now_ms(), cursor)
+    def _ticks(
+        self, code: str, day: dt.date, to: str | None, cursor: int | None
+    ) -> list[dict] | None:
+        params = ticks_params(code, day, to, now_ms(), cursor)
         for i in range(3):
             try:
                 return json.loads(http_get(TICKS_URL, params))
