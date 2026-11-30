@@ -53,6 +53,27 @@ x-hadoop: &hadoop
   depends_on:
     hdfs-perms: {condition: service_completed_successfully}
 
+# Spark Standalone 클러스터 (master 1 + worker 2). 근거: 09 3절. 상한은 시작값이고 실측으로 조정
+x-spark-worker: &spark-worker
+  image: upbit-spark:local
+  init: true
+  restart: unless-stopped
+  depends_on:
+    spark-master: {condition: service_healthy}
+  # --memory는 executor 힙의 합. 지금은 worker마다 스트리밍 executor 1개(1GB)만 들어간다
+  command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
+  environment:
+    SPARK_DAEMON_MEMORY: 256m
+    SPARK_WORKER_OPTS: -Dspark.worker.cleanup.enabled=true
+    MALLOC_ARENA_MAX: "2"
+    HADOOP_CONF_DIR: /opt/hadoop-conf
+  mem_limit: 2g
+  volumes: ["./hadoop:/opt/hadoop-conf:ro"]
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
 x-hadoop-conf:
   - &hdfs-core ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
   - &hdfs-site ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
@@ -212,6 +233,36 @@ services:
       driver: json-file
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
+
+  spark-master:
+    image: upbit-spark:local
+    hostname: spark-master
+    container_name: upbit-spark-master
+    init: true
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    environment: {SPARK_DAEMON_MEMORY: 256m, MALLOC_ARENA_MAX: "2"}
+    mem_limit: 512m
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/spark-master/7077"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
+  spark-worker-1:
+    <<: *spark-worker
+    hostname: spark-worker-1
+    container_name: upbit-spark-worker-1
+
+  spark-worker-2:
+    <<: *spark-worker
+    hostname: spark-worker-2
+    container_name: upbit-spark-worker-2
 
   hdfs-perms:
     image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
