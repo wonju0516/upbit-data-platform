@@ -32,7 +32,7 @@
 1. **메모리 줄이기** (09 3절 "메모리 예산", M18): Bronze 잡 드라이버 1.5g·배치당 10만 건·`MALLOC_ARENA_MAX=2`·상한 2.5GB **적용**(새 데이터 없을 때 0.55GB, 따라잡기 도중 최대 2.0GB. 끝까지 따라잡기·장시간 값 미확인). 남은 것: Kafka GC 기록으로 힙 512MB 가능 여부 → WSL 20GB + `autoMemoryReclaim` **적용**(2026-11-29). Bronze 작은 파일 → 매일 `OPTIMIZE`·`VACUUM` 잡 추가. 프로젝트 외 프로그램은 끈 채로 둠
 2. **HDFS + Spark 클러스터** (새 이슈, 만들기 전 사용자 확인): HDFS(NameNode 1 + DataNode 3, `hdfs://upbit`) + Bronze 옮기기 → 부하 시험(5배·10배) → Spark 클러스터(worker 2대, 크기 다시 정함) → 부하 시험 → 스트리밍 앱 하나로 → 장애 시험(T07, DataNode/worker, 브로커 죽였을 때 Spark 읽기). executor 배치(09 3절 후보)를 먼저 정함. 붙일 때마다 메모리 실측, 커밋 90% 또는 WSL 여유 2GB 밑이면 멈춤
    - **HDFS 설치·장애 시험 끝** (2026-11-29, 09 M19). **Bronze 이전 끝**(2026-11-29, M20, 이슈 #10). 끊김 직전 지연 때문에 빠지던 체결 고침(M21). **부하 시험 끝**(5배·10배·체결 30배, M22, 빠짐·중복 0). 남은 것: 재부팅 뒤 HDFS 자동 시작 확인(재부팅은 사용자가 알려 줌). 남은 구성까지 메모리 계산은 M23, 아직 안 한 메모리 작업은 `notes/02_memory_plan.md`. **Spark 클러스터 부하 시험(M26)과 본 Bronze 이전(M27) 끝**(2026-11-30). worker 강제 종료 시험(T14)도 통과. 다음: Silver
-   - **Silver 매핑 규칙·데이터 사전** (2026-11-29): 11·12 문서, `contracts/`, 변환 `pipelines/silver_transform.py`, 검사 `pipelines/contract_check.py`. 규칙 중 "제안"은 사용자 확인 전. Silver 표를 실제로 쓰는 잡은 아직 없음
+   - **Silver 매핑 규칙·데이터 사전** (2026-11-29): 11·12 문서, `contracts/`, 변환 `pipelines/silver_transform.py`, 검사 `pipelines/contract_check.py`. Silver 규칙은 모두 확정(2026-11-30). Silver 표를 실제로 쓰는 잡은 아직 없음
    - **보충 도중 꺼져도 공백 기록이 남게 고침** (2026-11-29, 06 T06): 본 수집기에 배포함
 3. 12월 1일 Tardis 비교(09 D8)를 하려면 2026-11-30 밤에 수집기를 다시 켬
 4. 2주 운영 전: 위 결정 3개, AWS 계정·S3 백업(사용자), 시험 메시지가 섞인 토픽 비우기, `data/p0` 삭제(확인 후), 모니터링(2단계)
