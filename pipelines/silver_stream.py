@@ -138,7 +138,9 @@ def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> dict[str, i
             out = done.where("_status='excluded'")
             append(out.select("producer_id", *st.TRACE), "silver_excluded")
         n["silver"] = n["bronze"] - n["duplicate"] - n["quarantine"] - n["excluded"]
-        print("SILVER", json.dumps({"table": table, "batch": batch_id, **n}), flush=True)
+        line = json.dumps({"table": table, "batch": batch_id, **n})
+        # 쿼리 여러 개가 함께 찍으므로 한 번에 쓴다
+        print(f"SILVER {line}\n", end="", flush=True)
         return n
     finally:
         done.unpersist()

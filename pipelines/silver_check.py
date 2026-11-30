@@ -24,6 +24,7 @@ def main() -> int:
     ap.add_argument("--recompute", action="store_true")
     a = ap.parse_args()
 
+    from pyspark import StorageLevel
     from pyspark.sql import SparkSession
     from pyspark.sql import functions as F
 
@@ -39,10 +40,11 @@ def main() -> int:
     def load(name: str):
         return spark.read.format("delta").load(f"{a.lake}/delta/silver/{name}")
 
+    def total(df):
+        return tuple(df.agg(F.count("*"), F.sum(F.col("h").cast("decimal(38,0)"))).first())
+
     def mark(df, names):
-        h = F.xxhash64(*names).cast("decimal(38,0)")
-        r = df.select(h.alias("h")).agg(F.count("*"), F.sum("h")).first()
-        return r[0], r[1]
+        return total(df.select(F.xxhash64(*names).alias("h")))
 
     for t in a.tables.split(","):
         bronze, fn = st.TRANSFORMS[t]
@@ -71,17 +73,24 @@ def main() -> int:
         say(dup == 0, t, f"키 유일: 중복 {dup}")
         if a.recompute:
             names = [c["column"] for c in dic[t]]
-            base = fn(b).select(*names, "_status", "_reason")
-            # 큰 표에서도 돌도록 모든 칸을 섞지 않는다: 키와 위치만 섞어 중복을 찾고 나머지에서 뺀다
-            slim = base.select(*dict.fromkeys([*keys, *st.TRACE, "_status"]))
-            slim = slim.withColumn("_reason", F.lit("")).withColumn("value_json", F.lit(""))
-            slim = slim.withColumn("producer_id", F.lit("")) if "producer_id" not in keys else slim
-            dups = st.side_tables(st.mark_duplicates(slim, t), t, bronze)["silver_duplicate"]
+            # 원문은 한 번만 푼다: 모든 칸은 해시로 줄이고 키·위치와 함께 디스크에 둔 뒤 나눠 센다
+            base = (
+                fn(b)
+                .select(
+                    *dict.fromkeys([*keys, *st.TRACE, "producer_id", "_status", "_reason"]),
+                    F.xxhash64(*sorted(names)).alias("_h"),
+                )
+                .withColumn("value_json", F.lit(""))
+                .persist(StorageLevel.DISK_ONLY)
+            )
+            dups = st.side_tables(st.mark_duplicates(base, t), t, bronze)["silver_duplicate"]
             dups = dups.drop("raw_value").persist()
-            ok = base.where("_status='ok'").join(F.broadcast(dups), st.TRACE, "left_anti")
             src = F.lit(bronze).alias("source_table")
+            ok = base.where("_status='ok'").join(F.broadcast(dups), st.TRACE, "left_anti")
+            x = total(ok.select(F.col("_h").alias("h")))
+            y = mark(parts["silver"], sorted(names))
+            say(x == y, t, f"다시 계산 = 저장된 값 silver: {x} / {y}")
             want = {
-                "silver": ok.select(*names),
                 "duplicate": dups,
                 "quarantine": base.where("_status='quarantine'").select(
                     src, F.col("_reason").alias("reason_code"), *st.TRACE
@@ -105,6 +114,7 @@ def main() -> int:
                     same = same.where(F.xxhash64("value_json") == F.col("h")).count()
                     say(same == n[k], t, f"빠진 행 원문 {k}: {same} / {n[k]}")
             dups.unpersist()
+            base.unpersist()
     print("Silver 검사:", "FAIL" if fails else "PASS")
     return 1 if fails else 0
 

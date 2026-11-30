@@ -37,6 +37,32 @@ def bronze_columns(df):
     )
 
 
+def start_all(spark, bootstrap: str, lake: str, trigger: str, max_offsets: int) -> None:
+    """토픽마다 쿼리 하나를 띄운다."""
+    for topic, table in TABLES.items():
+        src = (
+            spark.readStream.format("kafka")
+            .option("kafka.bootstrap.servers", bootstrap)
+            .option("subscribe", topic)
+            .option("startingOffsets", "earliest")
+            # Kafka 보관(3일)이 지나 지워진 구간이 있어도 멈추지 않는다. 빠진 구간은
+            # 오프셋 연속성 검사(bronze_check.py)로 드러난다.
+            .option("failOnDataLoss", "false")
+            .option("maxOffsetsPerTrigger", max_offsets)
+            .load()
+        )
+        (
+            bronze_columns(src)
+            .writeStream.format("delta")
+            .outputMode("append")
+            .partitionBy("ingest_date", "ingest_hour")
+            .option("checkpointLocation", f"{lake}/checkpoints/bronze/{table}")
+            .trigger(processingTime=trigger)
+            .queryName(table)
+            .start(f"{lake}/delta/bronze/{table}")
+        )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--bootstrap", required=True)
@@ -50,28 +76,7 @@ def main() -> None:
     from pyspark.sql import SparkSession
 
     spark = SparkSession.builder.appName("upbit-bronze").getOrCreate()
-    for topic, table in TABLES.items():
-        src = (
-            spark.readStream.format("kafka")
-            .option("kafka.bootstrap.servers", a.bootstrap)
-            .option("subscribe", topic)
-            .option("startingOffsets", "earliest")
-            # Kafka 보관(3일)이 지나 지워진 구간이 있어도 멈추지 않는다. 빠진 구간은
-            # 오프셋 연속성 검사(bronze_check.py)로 드러난다.
-            .option("failOnDataLoss", "false")
-            .option("maxOffsetsPerTrigger", a.max_offsets)
-            .load()
-        )
-        (
-            bronze_columns(src)
-            .writeStream.format("delta")
-            .outputMode("append")
-            .partitionBy("ingest_date", "ingest_hour")
-            .option("checkpointLocation", f"{a.lake}/checkpoints/bronze/{table}")
-            .trigger(processingTime=a.trigger)
-            .queryName(table)
-            .start(f"{a.lake}/delta/bronze/{table}")
-        )
+    start_all(spark, a.bootstrap, a.lake, a.trigger, a.max_offsets)
     # 쿼리 하나라도 실패하면 예외로 끝나고 → 컨테이너 재시작 정책이 다시 띄운다
     spark.streams.awaitAnyTermination()
 
