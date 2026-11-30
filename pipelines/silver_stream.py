@@ -57,7 +57,16 @@ def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> dict[str, i
     names = [c["column"] for c in dic[table]]
     keys, rng = st.KEYS[table], RANGE[table]
     target = f"{lake}/delta/silver/{table}"
-    done = st.mark_duplicates(fn(batch), table).persist()
+    # 원문(호가는 건당 약 3KB)은 캐시·셔플에 싣지 않는다. 실으면 힙 1.5GB에서 메모리 부족으로
+    # 죽었다(09 M29). 빠진 행에만 필요하므로 쓸 때 위치로 붙인다
+    judged = fn(batch).select(*names, "_status", "_reason")
+    done = st.mark_duplicates(judged, table).persist()
+    raw = batch.select(
+        F.col("value_json").alias("raw_value"),
+        F.col("kafka_topic").alias("src_topic"),
+        F.col("kafka_partition").alias("src_partition"),
+        F.col("kafka_offset").alias("src_offset"),
+    )
     try:
         ok = F.col("_status") == "ok"
         stat = done.agg(
@@ -74,9 +83,11 @@ def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> dict[str, i
         txn = {"txnAppId": f"silver.{table}", "txnVersion": batch_id}
 
         def append(df, side: str) -> None:
-            df.write.format("delta").mode("append").options(**txn).save(
-                f"{lake}/delta/silver/{side}"
-            )
+            df = df.withColumn("source_table", F.lit(bronze))
+            df = raw.join(F.broadcast(df), st.TRACE)
+            df.select(*[c["column"] for c in dic[side]]).write.format("delta").mode(
+                "append"
+            ).options(**txn).save(f"{lake}/delta/silver/{side}")
 
         if stat["ok"]:
             near = (
@@ -109,13 +120,7 @@ def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> dict[str, i
                 done.where("_status IN ('ok','duplicate')")
                 .join(kept, keys)
                 .where("src_offset != kept_offset OR src_partition != kept_partition")
-                .select(
-                    F.lit(bronze).alias("source_table"),
-                    key_text.alias("key_text"),
-                    "kept_offset",
-                    F.col("value_json").alias("raw_value"),
-                    *st.TRACE,
-                )
+                .select(key_text.alias("key_text"), "kept_offset", *st.TRACE)
                 .persist()
             )
             try:
@@ -124,10 +129,14 @@ def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> dict[str, i
                     append(dup, "silver_duplicate")
             finally:
                 dup.unpersist()
-        side = st.side_tables(done, table, bronze)
-        for s in ("quarantine", "excluded"):
-            if n[s]:
-                append(side[f"silver_{s}"], f"silver_{s}")
+        if n["quarantine"]:
+            bad = done.where("_status='quarantine'")
+            append(
+                bad.select(F.col("_reason").alias("reason_code"), *st.TRACE), "silver_quarantine"
+            )
+        if n["excluded"]:
+            out = done.where("_status='excluded'")
+            append(out.select("producer_id", *st.TRACE), "silver_excluded")
         n["silver"] = n["bronze"] - n["duplicate"] - n["quarantine"] - n["excluded"]
         print("SILVER", json.dumps({"table": table, "batch": batch_id, **n}), flush=True)
         return n

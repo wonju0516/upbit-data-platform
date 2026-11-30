@@ -70,17 +70,41 @@ def main() -> int:
         dup = parts["silver"].groupBy(*keys).count().where("count > 1").count()
         say(dup == 0, t, f"키 유일: 중복 {dup}")
         if a.recompute:
-            done = st.mark_duplicates(fn(b), t)
             names = [c["column"] for c in dic[t]]
-            x, y = (
-                mark(done.where("_status='ok'").select(*names), names),
-                mark(parts["silver"], names),
+            base = fn(b).select(*names, "_status", "_reason")
+            # 큰 표에서도 돌도록 모든 칸을 섞지 않는다: 키와 위치만 섞어 중복을 찾고 나머지에서 뺀다
+            slim = base.select(*dict.fromkeys([*keys, *st.TRACE, "_status"]))
+            slim = slim.withColumn("_reason", F.lit("")).withColumn("value_json", F.lit(""))
+            slim = slim.withColumn("producer_id", F.lit("")) if "producer_id" not in keys else slim
+            dups = st.side_tables(st.mark_duplicates(slim, t), t, bronze)["silver_duplicate"]
+            dups = dups.drop("raw_value").persist()
+            ok = base.where("_status='ok'").join(F.broadcast(dups), st.TRACE, "left_anti")
+            src = F.lit(bronze).alias("source_table")
+            want = {
+                "silver": ok.select(*names),
+                "duplicate": dups,
+                "quarantine": base.where("_status='quarantine'").select(
+                    src, F.col("_reason").alias("reason_code"), *st.TRACE
+                ),
+                "excluded": base.where("_status='excluded'").select(src, "producer_id", *st.TRACE),
+            }
+            for k, df in want.items():
+                cols = sorted(df.columns)
+                x, y = mark(df, cols), mark(parts[k], cols)
+                say(x == y, t, f"다시 계산 = 저장된 값 {k}: {x} / {y}")
+            raw = b.select(
+                F.col("value_json"),
+                F.col("kafka_topic").alias("src_topic"),
+                F.col("kafka_partition").alias("src_partition"),
+                F.col("kafka_offset").alias("src_offset"),
             )
-            say(x == y, t, f"다시 계산 = 저장된 값: {x} / {y}")
-            for s, df in st.side_tables(done, t, bronze).items():
-                names = [c["column"] for c in dic[s]]
-                x, y = mark(df, names), mark(parts[s[7:]], names)
-                say(x == y, t, f"다시 계산 = 저장된 값 {s}: {x} / {y}")
+            for k in ("duplicate", "quarantine", "excluded"):
+                if n[k]:
+                    side = parts[k].select(*st.TRACE, F.xxhash64("raw_value").alias("h"))
+                    same = raw.join(F.broadcast(side), st.TRACE)
+                    same = same.where(F.xxhash64("value_json") == F.col("h")).count()
+                    say(same == n[k], t, f"빠진 행 원문 {k}: {same} / {n[k]}")
+            dups.unpersist()
     print("Silver 검사:", "FAIL" if fails else "PASS")
     return 1 if fails else 0
 
