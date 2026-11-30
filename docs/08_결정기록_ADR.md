@@ -57,15 +57,27 @@
 
 ## ADR-03. 테이블 포맷
 
-| 포맷 | 장점 | 단점 | 판단 |
-|---|---|---|---|
-| Parquet만 | 가장 단순 | 쓰다 죽으면 반쪽 데이터가 보임, MERGE 불가, 버전 없음, 스트리밍 시 작은 파일 누적 | 탈락 |
-| **Delta Lake** | Parquet + 트랜잭션 로그. MERGE, 타임 트래블, 스트리밍 sink exactly-once, Spark와 통합 쉬움 | Spark 밖 엔진의 쓰기 지원은 상대적으로 제한적 | **채택** |
-| Iceberg | 엔진 중립적, 파티션 진화 | 카탈로그를 따로 띄워야 해서 초기 설정이 많음 | 후보 |
-| Hudi | upsert 중심에 강함 | 설정 항목이 많음 | 탈락 |
+**필요한 것.** ① 처리 도중 죽어도 반쪽 데이터가 보이지 않음 ② 같은 배치를 다시 실행해도 중복이 생기지 않음 ③ 키가 없을 때만 넣기(MERGE) ④ 예전 버전을 다시 읽어 학습셋을 재현 ⑤ HDFS 위에서 Spark 하나가 쓰는 구조에 추가 서버가 적을 것.
 
-**결정.** Delta Lake. 데이터는 그대로 Parquet 파일이고, 그 위에 변경 기록(`_delta_log`)이 붙습니다. 학습셋 버전 관리를 타임 트래블로 해결할 수 있습니다.
-**바꿀 조건.** Trino 등 여러 엔진에서 같은 테이블에 쓰는 요구가 생기면 Iceberg로 옮깁니다.
+| 포맷 | 이 프로젝트에서의 장점 | 이 프로젝트에서의 단점 | 판단 |
+|---|---|---|---|
+| Parquet만 | 가장 단순 | 여러 파일을 한 번에 확정하지 못하고 MERGE·버전이 없음 | 탈락 |
+| **Delta Lake** | HDFS에서 추가 설정 없이 동시 읽기·쓰기의 트랜잭션 보장(Delta 문서). 표 정보가 표 폴더의 `_delta_log`에 있어 카탈로그 서버 없이 경로로 읽고 씀. `foreachBatch`의 append를 `txnAppId`·`txnVersion`으로 다시 실행해도 한 번만 반영 | 표 이름으로 찾는 목록이 없음(경로로 엶). MERGE 자체에는 위 옵션 대신 키 조건이 필요 | **채택** |
+| Iceberg | 여러 엔진과 카탈로그를 고르게 지원. 파티션 방식을 나중에 바꾸기 쉬움. Spark 4.1용 실행 파일 있음(1.11.0부터) | 커밋에 카탈로그가 필요. HDFS에서 서버 없이 쓰는 파일 이름 바꾸기 방식도 있으나 규격에서 폐기 예정(v4에서 제거)이라 Hive·REST·JDBC 카탈로그를 골라 운영해야 함 | 후보 |
+| Hive 표(ACID) | 오래 쓰인 방식, 표 이름 관리가 포함됨 | Hive 메타스토어가 있어야 하고 변경 파일 합치기가 메타스토어 안에서 돎. Hive를 쓰지 않는 이 구성에는 서버가 하나 더 필요하고, Spark의 Hive 표 문서에는 ACID 표 쓰기 안내가 없음 | 탈락 |
+| Hudi | 키로 고쳐 쓰는 일이 많을 때 강함 | 우리는 대부분 추가만 함. 설정 항목이 많음(재지 않은 판단) | 탈락 |
+
+**결정.** Delta Lake. 데이터는 Parquet 파일이고 그 위에 변경 기록(`_delta_log`)이 붙는다. 쓰는 엔진이 Spark 하나이고 저장소가 HDFS라서, 카탈로그 서버 없이 ①~⑤를 만족하는 것이 이유다.
+
+**Delta가 더 빠르다는 근거로 고른 것이 아니다.** 속도 비교 시험은 하지 않았다. Iceberg도 MERGE·스냅샷을 지원하므로 기능 차이보다 **운영할 것의 수**가 갈랐다. Iceberg의 JDBC 카탈로그는 나중에 띄울 PostgreSQL을 함께 쓸 수 있어 서버가 반드시 하나 느는 것은 아니지만, 그때는 원본 표 전체의 커밋이 화면용 PostgreSQL에 묶인다.
+
+**Hive와 Hive 메타스토어는 다르다.** Hive 표는 표 형식이고, 메타스토어는 표 이름과 위치를 적는 서버다. 메타스토어는 Delta와 함께 쓸 수도 있어 포맷을 바꾸지 않고 나중에 붙일 수 있다.
+
+**약점과 대응.** 1분마다 쓰면 작은 파일이 쌓인다(Delta만의 문제는 아님) → 합치기(`OPTIMIZE`)를 일일 작업으로 둔다. 칸의 뜻은 표 안에 없으므로 데이터 사전의 설명을 칸 설명(comment)으로 넣는다.
+
+**바꿀 조건.** Trino 등 다른 엔진이 같은 표에 쓰거나, 여러 사람이 표 이름으로 조회해야 하면 카탈로그(메타스토어 포함)를 붙이고 Iceberg를 다시 비교한다.
+
+**확인한 문서 (2026-11-30).** [Delta 저장소: HDFS](https://docs.delta.io/delta-storage/) · [Delta 스트리밍: foreachBatch 반복 실행](https://docs.delta.io/delta-streaming/) · [Iceberg 규격: File System Tables](https://iceberg.apache.org/spec/) · [Iceberg Spark 카탈로그](https://iceberg.apache.org/docs/latest/spark-configuration/) · [Iceberg 지원 엔진](https://iceberg.apache.org/multi-engine-support/) · [Hive ACID](https://hive.apache.org/docs/latest/user/hive-transactions/) · [Spark의 Hive 표](https://spark.apache.org/docs/latest/sql-data-sources-hive-tables.html)
 
 ## ADR-04. 처리 엔진
 
