@@ -202,19 +202,29 @@ services:
       dockerfile: docker/spark/Dockerfile
     image: upbit-spark:local
     container_name: upbit-bronze
+    hostname: upbit-bronze
     depends_on:
       kafka-1: {condition: service_healthy}
       kafka-2: {condition: service_healthy}
       kafka-3: {condition: service_healthy}
       namenode: {condition: service_healthy}
+      spark-master: {condition: service_healthy}
     # Spark 이미지는 java를 1번 프로세스로 바로 띄워 강제 종료 신호가 무시된다 → 작은 init을 둠
     init: true
     command:
       - /opt/spark/bin/spark-submit
-      - --master=local[2]
-      # 따라잡기 시험(2026-11-28, 09 M18): 3g·50만 건 힙 최대 2.5GB·실사용 3.7GB(끝까지), 1.5g·10만 건 힙 1.27GB·실사용 2.0GB(호가 배치 약 2/3에서 중단)
-      - --driver-memory=1500m
+      # 처리(executor)는 worker에서 돌고 이 컨테이너는 드라이버(client 모드)다. 근거: 09 M26
+      - --master=spark://spark-master:7077
+      - --driver-memory=1g
       - --driver-java-options=-XX:G1PeriodicGCInterval=60000
+      - --conf=spark.driver.host=upbit-bronze
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      # 정하지 않으면 남은 코어를 모두 가져가므로 반드시 정한다 (worker마다 executor 1개)
+      - --conf=spark.cores.max=2
+      - --conf=spark.executor.cores=1
+      - --conf=spark.executor.memory=1g
+      - --conf=spark.executor.extraJavaOptions=-XX:G1PeriodicGCInterval=60000
+      - --conf=spark.executorEnv.MALLOC_ARENA_MAX=2
       - --conf=spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
       - --conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
       - --conf=spark.sql.parquet.compression.codec=zstd
@@ -225,7 +235,7 @@ services:
       - --max-offsets=100000
     # glibc arena 수를 줄임. 힙 밖 메모리가 쌓이는 원인으로 추정하고 넣었으나 이 값만 바꾼 비교는 안 함
     environment: {MALLOC_ARENA_MAX: "2", HADOOP_CONF_DIR: /opt/hadoop-conf}
-    mem_limit: 2560m
+    mem_limit: 1536m
     # 표와 체크포인트는 HDFS. /data는 2026-11-29까지의 로컬 사본(읽기 전용)
     volumes: ["./hadoop:/opt/hadoop-conf:ro", "../data/lake:/data:ro"]
     stop_grace_period: 60s
