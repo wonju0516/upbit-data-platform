@@ -4,3 +4,4 @@
 !ingest/*.py
 !tools/*.py
 !pipelines/*.py
+!contracts/*.tsv

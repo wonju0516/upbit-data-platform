@@ -12,5 +12,6 @@ ADD --chmod=644 --checksum=sha256:014b4ef36884478a932641818b080c36a8f8e2e92dc771
 ADD --chmod=644 --checksum=sha256:5273c8bc8c0dca2211175c0d27efbd7228efae99689aac001a8e1ef8e872e9ef https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.12.1/commons-pool2-2.12.1.jar /opt/spark/jars/
 
 COPY pipelines/ /app/pipelines/
+COPY contracts/ /app/contracts/
 WORKDIR /app
 USER spark
