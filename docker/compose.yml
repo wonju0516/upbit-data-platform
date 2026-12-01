@@ -215,7 +215,8 @@ services:
       - /opt/spark/bin/spark-submit
       # 처리(executor)는 worker에서 돌고 이 컨테이너는 드라이버(client 모드)다. 근거: 09 M26
       - --master=spark://spark-master:7077
-      - --driver-memory=1g
+      # Gold 쿼리 3개를 더한 뒤 1g에서 힙이 부족해 죽음 (2026-12-01, 09 M35). 되돌리려면 1g와 mem_limit 2g
+      - --driver-memory=1536m
       - --driver-java-options=-XX:G1PeriodicGCInterval=60000
       - --conf=spark.driver.host=upbit-bronze
       - --conf=spark.driver.bindAddress=0.0.0.0
@@ -238,8 +239,8 @@ services:
       - --max-offsets=100000
     # glibc arena 수를 줄임. 힙 밖 메모리가 쌓이는 원인으로 추정하고 넣었으나 이 값만 바꾼 비교는 안 함
     environment: {MALLOC_ARENA_MAX: "2", HADOOP_CONF_DIR: /opt/hadoop-conf}
-    # 1.5GB면 상한에 거의 닿고(M30), 1792MB보다 작으면 Java가 G1 대신 Serial을 골라 위 G1 설정이 무시된다
-    mem_limit: 2g
+    # 힙 1.5GB + 힙 밖(10배 부하 최대 2.13GiB, M35). 1792MB보다 작으면 Java가 G1 대신 Serial을 골라 위 G1 설정이 무시된다
+    mem_limit: 2560m
     # 표와 체크포인트는 HDFS. /data는 2026-11-29까지의 로컬 사본(읽기 전용)
     volumes: ["./hadoop:/opt/hadoop-conf:ro", "../data/lake:/data:ro"]
     stop_grace_period: 60s
