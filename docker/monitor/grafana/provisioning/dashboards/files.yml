@@ -1,0 +1,3 @@
+apiVersion: 1
+providers:
+  - {name: upbit, type: file, allowUiUpdates: false, options: {path: /etc/grafana/dashboards}}

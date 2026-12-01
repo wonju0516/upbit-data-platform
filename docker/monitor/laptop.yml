@@ -1,0 +1,56 @@
+# 노트북 쪽: Prometheus(지표 저장) + Grafana(화면·경보)
+#   docker compose -p upbit-monitor --env-file <값 파일> -f docker/monitor/laptop.yml up -d
+# 값 파일: PC_ADDR(PC의 Tailscale 주소), DISCORD_WEBHOOK_GENERAL, DISCORD_WEBHOOK_URGENT
+# 두 프로그램 모두 127.0.0.1에만 연다. Grafana는 로그인 없이 보기 전용이고 관리자 계정을 만들지 않는다
+# (대시보드·경보는 모두 이 폴더의 파일로 관리).
+x-log: &log
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    container_name: upbit-prometheus
+    network_mode: host
+    extra_hosts: ["pc:${PC_ADDR:?PC_ADDR}"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.listen-address=127.0.0.1:9090
+      - --storage.tsdb.retention.time=60d
+      - --storage.tsdb.retention.size=10GB
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
+    mem_limit: 1g
+    logging: *log
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.2.6@sha256:b21409d7951ddcfd63a4b49083e4ef2cc35bc1437d071813bf82bfb238b00bca
+    container_name: upbit-grafana
+    network_mode: host
+    environment:
+      TZ: Asia/Seoul
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_DEFAULT_THEME: sapphiredusk
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/pipeline.json
+      # 웹훅을 넣기 전에는 아무 데도 보내지 않는 주소
+      DISCORD_WEBHOOK_GENERAL: ${DISCORD_WEBHOOK_GENERAL:-http://127.0.0.1:9/unset}
+      DISCORD_WEBHOOK_URGENT: ${DISCORD_WEBHOOK_URGENT:-http://127.0.0.1:9/unset}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    mem_limit: 1g
+    logging: *log
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:

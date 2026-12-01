@@ -31,7 +31,7 @@ upbit-data-platform/
 ├── ingest/                수집기, Market Poller (예정)
 ├── pipelines/             Bronze·Silver·Gold·대사 Spark 잡 (예정)
 ├── dags/                  Airflow 일일 배치 (예정)
-├── dashboards/            Grafana 대시보드 JSON (예정)
+├── dashboards/            Grafana 대시보드 JSON
 ├── docker/                Docker Compose (예정)
 ├── api/ web/             FastAPI, React (예정, 07 문서 5단계)
 ├── features/ ml/ serving/ ML 단계 (예정)

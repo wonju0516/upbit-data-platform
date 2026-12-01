@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 20s
+scrape_configs:
+  - job_name: upbit
+    static_configs: [{targets: ["pc:9101"]}]
+  - job_name: containers
+    static_configs: [{targets: ["pc:9102"]}]
+    metric_relabel_configs:
+      # upbit 컨테이너만 남긴다
+      - {source_labels: [__name__, name], separator: ";", regex: "container_.*;(|[^u].*)", action: drop}
+      - {regex: "id|image", action: labeldrop}
+  - job_name: prometheus
+    static_configs: [{targets: ["127.0.0.1:9090"]}]
+  - job_name: grafana
+    static_configs: [{targets: ["127.0.0.1:3000"]}]

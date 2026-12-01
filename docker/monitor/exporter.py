@@ -1,0 +1,427 @@
+"""PC 쪽 지표 수집기. 운영 프로그램은 건드리지 않고 읽기만 해서 Prometheus 형식으로 내보낸다.
+
+읽는 곳: 수집기 상태 파일, Kafka 오프셋, HDFS(체크포인트·Delta 로그), NameNode JMX, Spark 화면 API.
+한 곳을 못 읽어도 나머지는 내보내고 upbit_scrape_ok{source}=0 으로 알린다.
+"""
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
+
+from confluent_kafka import Consumer, TopicPartition
+
+BOOTSTRAP = os.environ.get("BOOTSTRAP", "kafka-1:19092,kafka-2:19092,kafka-3:19092")
+NAMENODE = os.environ.get("NAMENODE", "http://namenode:9870")
+SPARK_MASTER = os.environ.get("SPARK_MASTER", "http://spark-master:8080")
+SPARK_DRIVER = os.environ.get("SPARK_DRIVER", "http://upbit-bronze:4040")
+INGEST_DIR = os.environ.get("INGEST_DIR", "/app/data/ingest")
+PORT = int(os.environ.get("PORT", "9101"))
+TIMEOUT = 5
+CACHE_SECONDS = 10
+TOPICS = [
+    "upbit.trade.raw",
+    "upbit.orderbook.raw",
+    "upbit.ticker.raw",
+    "upbit.market.raw",
+    "ops.ingest_gap",
+]
+STREAMS = {
+    "trade": "upbit.trade.raw",
+    "orderbook": "upbit.orderbook.raw",
+    "ticker": "upbit.ticker.raw",
+}
+SAMPLE = 100  # 지연을 잴 때 칸마다 볼 최근 메시지 수
+RECON_DIR = os.environ.get("RECON_DIR", "/app/data/recon")
+RECON_DAYS = 7
+RECON_KEYS = ("official", "match", "rounded", "gap_missing", "gap_minutes")
+LAYERS = ("bronze", "silver", "gold")
+SOURCES = (
+    "ingest",
+    "host",
+    "kafka",
+    "stream",
+    "tables",
+    "files",
+    "recon",
+    "queries",
+    "hdfs",
+    "spark",
+)
+RECON_FILE = re.compile(r"^\d{4}-\d\d-\d\d\.json$")
+VERSION = re.compile(r"^(\d{20})\.json$")
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+        return r.read()
+
+
+def webhdfs(path, op, **params):
+    query = urllib.parse.urlencode({"op": op, **params})
+    return fetch(f"{NAMENODE}/webhdfs/v1{urllib.parse.quote(path)}?{query}")
+
+
+def ls(path):
+    return json.loads(webhdfs(path, "LISTSTATUS"))["FileStatuses"]["FileStatus"]
+
+
+def ls_after(path, start):
+    """start 이름 뒤의 파일만 이어서 읽는다 (Delta 로그는 수만 개라 매번 다 읽지 않는다)."""
+    while True:
+        body = json.loads(webhdfs(path, "LISTSTATUS_BATCH", startAfter=start))
+        listing = body["DirectoryListing"]
+        files = listing["partialListing"]["FileStatuses"]["FileStatus"]
+        yield from files
+        if not listing["remainingEntries"] or not files:
+            return
+        start = files[-1]["pathSuffix"]
+
+
+def newest_number(path):
+    names = [int(f["pathSuffix"]) for f in ls(path) if f["pathSuffix"].isdigit()]
+    return max(names) if names else None
+
+
+class Out:
+    def __init__(self):
+        self.lines = []
+        self.seen = set()
+
+    def add(self, name, value, **labels):
+        if name not in self.seen:
+            self.seen.add(name)
+            kind = "counter" if name.endswith("_total") else "gauge"
+            self.lines.append(f"# TYPE {name} {kind}")
+        text = ",".join(f'{k}="{v}"' for k, v in labels.items())
+        self.lines.append(f"{name}{{{text}}} {value}" if text else f"{name} {value}")
+
+
+class Exporter:
+    def __init__(self):
+        self.consumer = None
+        self.reader = None
+        self.gap_next = None
+        self.gaps = {k: [0, 0] for k in STREAMS}  # 끊긴 횟수, 끊긴 ms
+        self.quarantine = {}  # 로그 파일 이름 → 늘어난 행 수
+        self.last = {}  # 표 → (마지막 로그 파일 이름, 버전, 쓴 시각 ms)
+
+    def ingest(self, out):
+        state_path = os.path.join(INGEST_DIR, "producer-a-state.json")
+        now = time.time()
+        with open(state_path, encoding="utf-8") as f:
+            state = json.load(f)
+        out.add("upbit_collector_state_age_seconds", now - os.path.getmtime(state_path))
+        for kind, ms in state["last_ms"].items():
+            if ms:
+                out.add("upbit_ingest_silence_seconds", now - ms / 1000, type=kind)
+        out.add("upbit_collector_planned_stop", int(bool(state["planned"])))
+        files = size = 0
+        for base, _, names in os.walk(os.path.join(INGEST_DIR, "spool")):
+            for n in names:
+                files += 1
+                size += os.path.getsize(os.path.join(base, n))
+        out.add("upbit_ingest_spool_files", files)
+        out.add("upbit_ingest_spool_bytes", size)
+
+    def host(self, out):
+        with open("/proc/meminfo", encoding="ascii") as f:
+            mem = {k: int(v.split()[0]) * 1024 for k, v in (x.split(":") for x in f if "kB" in x)}
+        out.add("upbit_wsl_memory_total_bytes", mem["MemTotal"])
+        out.add("upbit_wsl_memory_available_bytes", mem["MemAvailable"])
+        st = os.statvfs(INGEST_DIR)
+        out.add("upbit_disk_total_bytes", st.f_blocks * st.f_frsize)
+        out.add("upbit_disk_free_bytes", st.f_bavail * st.f_frsize)
+        out.add("upbit_cpu_load1", os.getloadavg()[0])
+
+    def ends(self):
+        if self.consumer is None:
+            self.consumer = Consumer(
+                {
+                    "bootstrap.servers": BOOTSTRAP,
+                    "group.id": "upbit-exporter",
+                    "enable.auto.commit": False,
+                    "log_level": 2,
+                }
+            )
+        meta = self.consumer.list_topics(timeout=TIMEOUT)
+        ends = {}
+        for t in TOPICS:
+            for p in meta.topics[t].partitions:
+                low, high = self.consumer.get_watermark_offsets(
+                    TopicPartition(t, p), timeout=TIMEOUT
+                )
+                ends[t, p] = (low, high)
+        return meta, ends
+
+    def kafka(self, out):
+        meta, ends = self.ends()
+        out.add("upbit_kafka_brokers", len(meta.brokers))
+        under = sum(
+            len(p.isrs) < len(p.replicas)
+            for t in meta.topics.values()
+            for p in t.partitions.values()
+        )
+        out.add("upbit_kafka_under_replicated_partitions", under)
+        for t in TOPICS:
+            total = sum(h for (x, _), (_, h) in ends.items() if x == t)
+            out.add("upbit_kafka_messages_total", total, topic=t)
+        self.lag(out, ends)
+
+    def read(self, parts, ends):
+        """정한 위치부터 끝까지 읽는다 (그룹에 들어가지 않고 커밋도 하지 않는다)."""
+        if self.reader is None:
+            self.reader = Consumer(
+                {
+                    "bootstrap.servers": BOOTSTRAP,
+                    "group.id": "upbit-exporter",
+                    "enable.auto.commit": False,
+                    "log_level": 2,
+                }
+            )
+        need = sum(ends[p.topic, p.partition][1] - p.offset for p in parts)
+        self.reader.assign(parts)
+        got, until = [], time.time() + TIMEOUT
+        while len(got) < need and time.time() < until:
+            got += [m for m in self.reader.consume(min(500, need), timeout=1) if not m.error()]
+        self.reader.unassign()
+        return got
+
+    def stream(self, out):
+        """수집 지연(업비트 전송 시각 → 수신 시각)과 끊김 기록."""
+        _, ends = self.ends()
+        for kind, topic in STREAMS.items():
+            parts = [
+                TopicPartition(t, p, max(low, high - SAMPLE))
+                for (t, p), (low, high) in ends.items()
+                if t == topic and high > low
+            ]
+            lags = []
+            for m in self.read(parts, ends):
+                v = json.loads(m.value())
+                if v["source"] == "upbit_ws":
+                    lags.append(v["received_at_ms"] - v["payload"]["timestamp"])
+            lags.sort()
+            for q in (50, 99):
+                if lags:
+                    at = min(len(lags) - 1, len(lags) * q // 100)
+                    out.add("upbit_ingest_lag_ms", lags[at], type=kind, quantile=f"p{q}")
+        low, high = ends["ops.ingest_gap", 0]
+        start = low if self.gap_next is None else self.gap_next
+        if high > start:
+            for m in self.read([TopicPartition("ops.ingest_gap", 0, start)], ends):
+                v = json.loads(m.value())
+                if v["msg_type"] in self.gaps:
+                    self.gaps[v["msg_type"]][0] += 1
+                    self.gaps[v["msg_type"]][1] += v["gap_ms"]
+                self.gap_next = m.offset() + 1
+        for kind, (n, ms) in self.gaps.items():
+            out.add("upbit_ingest_gap_events_total", n, type=kind)
+            out.add("upbit_ingest_gap_ms_total", ms, type=kind)
+
+    def lag(self, out, ends):
+        """Bronze가 다음에 읽을 위치(체크포인트)와 Kafka 끝의 차이."""
+        for d in ls("/lake/checkpoints/bronze"):
+            query = d["pathSuffix"]
+            base = f"/lake/checkpoints/bronze/{query}/offsets"
+            newest = newest_number(base)
+            if newest is None:
+                continue
+            body = webhdfs(f"{base}/{newest}", "OPEN").decode().strip().split("\n")[-1]
+            for topic, parts in json.loads(body).items():
+                behind = sum(
+                    max(0, ends[topic, int(p)][1] - int(o))
+                    for p, o in parts.items()
+                    if (topic, int(p)) in ends
+                )
+                out.add("upbit_kafka_consumer_lag", behind, topic=topic)
+
+    def tables(self, out):
+        now = time.time()
+        for layer in LAYERS:
+            for d in ls(f"/lake/delta/{layer}"):
+                table = d["pathSuffix"]
+                log = f"/lake/delta/{layer}/{table}/_delta_log"
+                if table not in self.last:
+                    start = "0"
+                    try:
+                        cp = json.loads(webhdfs(f"{log}/_last_checkpoint", "OPEN"))
+                        start = f"{max(0, cp['version'] - 1):020d}.json"
+                    except urllib.error.HTTPError:
+                        pass
+                    self.last[table] = (start, 0, 0)
+                for f in ls_after(log, self.last[table][0]):
+                    m = VERSION.match(f["pathSuffix"])
+                    if m:
+                        self.last[table] = (f["pathSuffix"], int(m[1]), f["modificationTime"])
+                _, version, ms = self.last[table]
+                if ms:
+                    out.add("upbit_table_age_seconds", now - ms / 1000, layer=layer, table=table)
+                    out.add("upbit_table_version", version, layer=layer, table=table)
+
+    def files(self, out):
+        """표별 파일 수 (가장 최근 Delta 체크포인트 기준)와 격리 행 수."""
+        for layer in LAYERS:
+            for d in ls(f"/lake/delta/{layer}"):
+                table = d["pathSuffix"]
+                path = f"/lake/delta/{layer}/{table}/_delta_log/_last_checkpoint"
+                try:
+                    cp = json.loads(webhdfs(path, "OPEN"))
+                except urllib.error.HTTPError:
+                    continue
+                out.add("upbit_table_files", cp["numOfAddFiles"], layer=layer, table=table)
+                out.add("upbit_table_bytes", cp["sizeInBytes"], layer=layer, table=table)
+        log = "/lake/delta/silver/silver_quarantine/_delta_log"
+        for f in ls_after(log, "0"):
+            name = f["pathSuffix"]
+            if VERSION.match(name) and name not in self.quarantine:
+                rows = 0
+                for line in webhdfs(f"{log}/{name}", "OPEN").decode().splitlines():
+                    add = json.loads(line).get("add")
+                    if add and add["dataChange"]:
+                        rows += json.loads(add["stats"])["numRecords"]
+                self.quarantine[name] = rows
+        out.add("upbit_quarantine_rows_total", sum(self.quarantine.values()))
+
+    def recon(self, out):
+        """pipelines/recon_candles.py 가 적은 공식 캔들 대사 결과 (최근 7일, d0이 가장 최근)."""
+        names = sorted(n for n in os.listdir(RECON_DIR) if RECON_FILE.match(n))
+        for i in range(min(len(names), RECON_DAYS), RECON_DAYS):
+            out.add("upbit_recon_day", 0, day=f"d{i}")  # 아직 대사한 날이 없음
+        for i, name in enumerate(reversed(names[-RECON_DAYS:])):
+            with open(os.path.join(RECON_DIR, name), encoding="utf-8") as f:
+                r = json.load(f)
+            ratios = []
+            for h, v in r["hours"].items():
+                # 공백으로 기록돼 빠진 분은 빼고 본다. 절반 넘게 공백인 시간은 -1(회색)
+                judged = v["official"] - v["gap_missing"]
+                if not v["official"]:
+                    continue
+                ratio = v["match"] / judged if judged * 2 > v["official"] else -1
+                if ratio >= 0:
+                    ratios.append(ratio)
+                out.add("upbit_recon_hour_ratio", ratio, day=f"d{i}", slot=f"{int(h):02d}")
+            total = {k: sum(v[k] for v in r["hours"].values()) for k in RECON_KEYS}
+            label = {"date": r["date"], "complete": "예" if r["complete"] else "진행 중"}
+            for key, value in total.items():
+                out.add(f"upbit_recon_{key.removesuffix('_minutes')}_minutes", value, **label)
+            judged = total["official"] - total["gap_missing"]
+            if ratios:
+                out.add("upbit_recon_ratio", total["match"] / judged, **label)
+                out.add("upbit_recon_min_hour_ratio", min(ratios), **label)
+            _, m, d = r["date"].split("-")
+            out.add("upbit_recon_day", int(m) + int(d) / 100, day=f"d{i}")
+            if i == 0:
+                out.add("upbit_recon_checked_at_seconds", r["checked_at"])
+
+    def queries(self, out):
+        """쿼리별로 시작한 배치와 끝낸 배치 번호. 끝낸 시각이 오래되면 멈춘 것이다."""
+        now = time.time()
+        for layer in LAYERS:
+            for d in ls(f"/lake/checkpoints/{layer}"):
+                q = d["pathSuffix"]
+                commits = [
+                    f
+                    for f in ls(f"/lake/checkpoints/{layer}/{q}/commits")
+                    if f["pathSuffix"].isdigit()
+                ]
+                if commits:
+                    last = max(commits, key=lambda f: int(f["pathSuffix"]))
+                    offset = f"/lake/checkpoints/{layer}/{q}/offsets/{last['pathSuffix']}"
+                    began = json.loads(webhdfs(offset, "GETFILESTATUS"))["FileStatus"]
+                    took = (last["modificationTime"] - began["modificationTime"]) / 1000
+                    out.add("upbit_query_batch_seconds", took, layer=layer, query=q)
+                    out.add(
+                        "upbit_query_batch_total", int(last["pathSuffix"]), layer=layer, query=q
+                    )
+                    out.add(
+                        "upbit_query_commit_age_seconds",
+                        now - last["modificationTime"] / 1000,
+                        layer=layer,
+                        query=q,
+                    )
+
+    def hdfs(self, out):
+        url = f"{NAMENODE}/jmx?qry=Hadoop:service=NameNode,name=FSNamesystem"
+        b = json.loads(fetch(url))["beans"][0]
+        for key, name in [
+            ("NumLiveDataNodes", "live_datanodes"),
+            ("UnderReplicatedBlocks", "under_replicated_blocks"),
+            ("MissingBlocks", "missing_blocks"),
+            ("CorruptBlocks", "corrupt_blocks"),
+            ("CapacityTotal", "capacity_bytes"),
+            ("CapacityUsed", "used_bytes"),
+            ("FilesTotal", "files"),
+        ]:
+            out.add(f"upbit_hdfs_{name}", b[key])
+
+    def spark(self, out):
+        m = json.loads(fetch(f"{SPARK_MASTER}/json/"))
+        out.add("upbit_spark_workers_alive", sum(w["state"] == "ALIVE" for w in m["workers"]))
+        out.add("upbit_spark_apps_running", len(m["activeapps"]))
+        apps = json.loads(fetch(f"{SPARK_DRIVER}/api/v1/applications"))
+        app = apps[0]["id"]
+        start = apps[0]["attempts"][-1]["startTimeEpoch"] / 1000
+        out.add("upbit_spark_app_uptime_seconds", time.time() - start)
+        ex = json.loads(fetch(f"{SPARK_DRIVER}/api/v1/applications/{app}/executors"))
+        live = [e for e in ex if e["id"] != "driver" and e["isActive"]]
+        out.add("upbit_spark_executors", len(live))
+        out.add("upbit_spark_active_tasks", sum(e["activeTasks"] for e in live))
+        out.add("upbit_spark_failed_tasks_total", sum(e["failedTasks"] for e in ex))
+
+    def collect(self):
+        out = Out()
+        for source in SOURCES:
+            part = Out()
+            part.seen = out.seen
+            t0 = time.time()
+            try:
+                getattr(self, source)(part)
+                out.lines += part.lines
+                ok = 1
+            except Exception as e:  # 한 곳이 죽어도 나머지 지표는 계속 내보낸다
+                print(f"{source}: {type(e).__name__}: {e}", flush=True)
+                ok = 0
+            out.add("upbit_scrape_ok", ok, source=source)
+            out.add("upbit_scrape_seconds", round(time.time() - t0, 3), source=source)
+        # 같은 이름의 값은 한곳에 모아야 하므로 이름순으로 다시 묶는다
+        groups = {}
+        for line in out.lines:
+            name = line.split()[2] if line.startswith("#") else re.split(r"[{ ]", line)[0]
+            groups.setdefault(name, []).append(line)
+        for lines in groups.values():
+            lines.sort(key=lambda x: not x.startswith("#"))
+        return "\n".join(x for g in groups.values() for x in g) + "\n"
+
+
+exporter = Exporter()
+lock = Lock()
+cache = (0.0, "")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        global cache
+        if self.path != "/metrics":
+            self.send_error(404)
+            return
+        with lock:
+            if time.time() - cache[0] > CACHE_SECONDS:
+                cache = (time.time(), exporter.collect())
+            body = cache[1].encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

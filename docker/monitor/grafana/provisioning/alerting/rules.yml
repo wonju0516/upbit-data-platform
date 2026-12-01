@@ -1,0 +1,356 @@
+# 경보 규칙. 식이 참인 값이 있으면 경보가 난다. 값이 없으면 정상으로 본다.
+# 30분 넘게 이어지면 같은 식의 '긴급' 규칙이 긴급 채널로 보낸다.
+# 기준값은 2주 시작 전에 실측으로 다시 정하는 시작값이다.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: general
+    folder: upbit
+    interval: 30s
+    rules:
+      - uid: pc-down
+        title: "PC 지표 끊김"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels: {severity: general}
+        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "up{job=\"upbit\"} == 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: scrape-part
+        title: "일부 지표 못 읽음"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "지표 수집기가 이 부분을 읽지 못합니다: {{ $labels.source }}"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_scrape_ok == 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: collector-dead
+        title: "수집기 멈춤"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels: {severity: general}
+        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_collector_state_age_seconds > 60"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: ingest-silence
+        title: "수신 끊김"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels: {severity: general}
+        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }}"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spool
+        title: "Kafka에 못 보내 쌓이는 중"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_spool_files > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: kafka-broker
+        title: "Kafka 브로커 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels: {severity: general}
+        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_brokers < 3"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: kafka-isr
+        title: "Kafka 사본 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "사본이 부족한 파티션이 있습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_under_replicated_partitions > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: kafka-lag
+        title: "Kafka 적체"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels: {severity: general}
+        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_consumer_lag > 100000"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: table-stale
+        title: "테이블 정지"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels: {severity: general}
+        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }}"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_table_age_seconds{table=~\"bronze_(trade|orderbook|ticker)_raw|silver_(trade|orderbook|ticker)|fact_.*\"} > 600"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: quarantine
+        title: "격리 발생"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "silver_quarantine에 새 기록이 생겼습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "increase(upbit_table_version{table=\"silver_quarantine\"}[15m]) > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs-dn
+        title: "DataNode 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels: {severity: general}
+        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_live_datanodes < 3"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs-missing
+        title: "HDFS 조각 빠짐"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels: {severity: general}
+        annotations: {summary: "빠지거나 깨진 조각이 있습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_missing_blocks + upbit_hdfs_corrupt_blocks > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs-under
+        title: "HDFS 사본 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        labels: {severity: general}
+        annotations: {summary: "사본이 부족한 조각이 15분 넘게 남았습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_under_replicated_blocks > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spark-worker
+        title: "Spark worker 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels: {severity: general}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spark-exec
+        title: "executor 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 3m
+        labels: {severity: general}
+        annotations: {summary: "executor {{ $values.A.Value }}개"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spark-restart
+        title: "스트리밍 앱 다시 시작됨"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "스트리밍 앱이 다시 시작됐습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_app_uptime_seconds < 300"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: driver-mem
+        title: "드라이버 메모리 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels: {severity: general}
+        annotations: {summary: "드라이버 메모리가 한도의 95%를 넘었습니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "container_memory_rss{name=\"upbit-bronze\"} / container_spec_memory_limit_bytes{name=\"upbit-bronze\"} > 0.95"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: wsl-mem
+        title: "WSL 메모리 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_wsl_memory_available_bytes < 3e9"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: disk
+        title: "디스크 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels: {severity: general}
+        annotations: {summary: "PC 디스크 여유가 30% 아래입니다"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_disk_free_bytes / upbit_disk_total_bytes < 0.3"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+  - orgId: 1
+    name: urgent
+    folder: upbit
+    interval: 1m
+    rules:
+      - uid: pc-down-urgent
+        title: "[긴급] PC 지표 끊김"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "up{job=\"upbit\"} == 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: collector-dead-urgent
+        title: "[긴급] 수집기 멈춤"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_collector_state_age_seconds > 60"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: ingest-silence-urgent
+        title: "[긴급] 수신 끊김"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }} (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spool-urgent
+        title: "[긴급] Kafka에 못 보내 쌓이는 중"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_spool_files > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: kafka-broker-urgent
+        title: "[긴급] Kafka 브로커 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_brokers < 3"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: kafka-lag-urgent
+        title: "[긴급] Kafka 적체"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_consumer_lag > 100000"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: table-stale-urgent
+        title: "[긴급] 테이블 정지"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }} (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_table_age_seconds{table=~\"bronze_(trade|orderbook|ticker)_raw|silver_(trade|orderbook|ticker)|fact_.*\"} > 600"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs-dn-urgent
+        title: "[긴급] DataNode 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_live_datanodes < 3"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs-missing-urgent
+        title: "[긴급] HDFS 조각 빠짐"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "빠지거나 깨진 조각이 있습니다 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_missing_blocks + upbit_hdfs_corrupt_blocks > 0"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spark-worker-urgent
+        title: "[긴급] Spark worker 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: spark-exec-urgent
+        title: "[긴급] executor 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "executor {{ $values.A.Value }}개 (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: wsl-mem-urgent
+        title: "[긴급] WSL 메모리 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        labels: {severity: urgent}
+        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB) (30분 넘게 계속)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_wsl_memory_available_bytes < 3e9"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
