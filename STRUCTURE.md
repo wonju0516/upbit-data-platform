@@ -14,7 +14,7 @@
 ```
 upbit-data-platform/
 ├── AGENTS.md              에이전트·사람 공통 진입점
-├── CLAUDE.md              @AGENTS.md 한 줄
+├── CLAUDE.md              AGENTS·RULES·STATE를 자동으로 읽게 하는 세 줄
 ├── README.md              프로젝트 소개
 ├── STATE.md               진행 기록 (지금, 다음 할 일, 결정, 열린 질문)
 ├── STRUCTURE.md           이 문서
