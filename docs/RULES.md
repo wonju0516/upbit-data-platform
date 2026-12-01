@@ -117,7 +117,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 | `commit-msg` 훅 | 제목 형식 · type/scope 목록 · 72자 · 마침표 · 빈 줄 · 필수 트레일러 · sha256 형식 · `Run-Id`/`Invalidates`가 원장에 실재(인덱스 기준) · record 커밋에 코드 섞임 |
 | `pre-commit` 훅 | 5MB 초과 · 데이터·모델 바이너리 · 금지 경로(`data/`, `_private/`, `.env`) · 비밀값 모양 · `.ipynb` 출력 셀 · 원장 append-only |
 | CI | 위 검사 + 테스트를 다시 돌림. 실패하면 이슈를 자동으로 만듦 |
-| `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장 → push 안 한 커밋 메시지 |
+| `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장과 09의 측정 연결 → push 안 한 커밋 메시지 |
 
 - 훅 본체는 Python(`tools/`)이고 표준 라이브러리만 씁니다. `.githooks/`의 sh 파일이 Python을 부르고, Python이 없으면 최소 형식만 sh로 검사합니다.
 - 훅은 작업 트리가 아니라 **인덱스**(커밋될 내용)를 봅니다.
@@ -136,6 +136,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 
 - `experiments/LEDGER.tsv`는 **append-only**이고 코드가 씁니다(`tools/ledger.py`). 손으로 고치지 않고, 정정도 새 행입니다.
 - 실패한 측정도 기록합니다(`status=fail`).
+- **측정·부하 시험·장애 시험은 끝난 직후 원장에 적습니다 (사용자 지시, 2026-12-01).** 09에 M번호를 쓸 때 그 `run_id`를 함께 적습니다. 빠지면 `tools/check_records.py`가 `verify.sh`와 CI를 실패시킵니다(M12부터). 나중에 적을 때는 `note`에 "사후 기록"과 원본이 있는지를 적습니다.
 - 해시는 손으로 적지 않습니다. 훅이 원장 값과 대조합니다.
 - 원본(수집 원본, 원시 결과)은 덮어쓰지 않습니다. 산출물은 해시와 만든 스크립트로 잇습니다. 산출물 파일은 git 밖(`data/`)에 둡니다.
 - 열 정의는 [LEDGER_SCHEMA.md](LEDGER_SCHEMA.md)에 있습니다.

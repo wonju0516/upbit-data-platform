@@ -18,14 +18,14 @@ step() { echo "== $1"; }
 
 step "1/5 린트 (ruff check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" check tools tests || fail=1
+  "$RUFF" check tools tests pipelines docker ingest || fail=1
 else
   echo "   ruff 없음: 건너뜀 (.venv에 env/requirements.txt 설치 전). CI에서는 실행됨"
 fi
 
 step "2/5 포맷 (ruff format --check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" format --check tools tests || fail=1
+  "$RUFF" format --check tools tests pipelines docker ingest || fail=1
 else
   echo "   ruff 없음: 건너뜀"
 fi
@@ -35,6 +35,7 @@ step "3/5 테스트"
 
 step "4/5 원장"
 "$PY" tools/validate_ledger.py || fail=1
+"$PY" tools/check_records.py || fail=1
 
 step "5/5 커밋 메시지"
 if [ -n "${VERIFY_RANGE:-}" ]; then
