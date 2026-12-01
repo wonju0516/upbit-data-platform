@@ -12,9 +12,11 @@ silver	silver_ingest_gap	규칙	연결 하나의 공백 1건
 silver	silver_quarantine	규칙	격리 1건
 silver	silver_duplicate	규칙	제거한 중복 1건
 silver	silver_excluded	규칙	제외한 행 1건
-gold	fact_candle_1m	초안	마켓 × 1분
-gold	fact_orderbook_1m	초안	마켓 × 1분
-gold	dim_market	초안	마켓 × 상태 유효 기간
+gold	fact_candle_1m	규칙	마켓 × 1분
+gold	fact_orderbook_1m	규칙	마켓 × 1분
+gold	dim_market	규칙	마켓 × 상태 유효 기간
+gold	dim_date	규칙	날짜(KST)
+gold	dim_time_minute	규칙	하루 중 분(KST)
 gold	recon_row_count	규칙	단계 × 표 × 구분
 ai_ready	feat_market_1m	초안	마켓 × 1분
 ai_ready	label_vol_5m	초안	마켓 × 1분

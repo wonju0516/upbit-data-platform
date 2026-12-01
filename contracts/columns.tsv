@@ -173,51 +173,64 @@ silver	silver_excluded	규칙	3	raw_value	STRING	N	-	value_json	M-021	빠진 행
 silver	silver_excluded	규칙	4	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_excluded	규칙	5	src_partition	INT	N	K	kafka_partition	M-002	원천 칸
 silver	silver_excluded	규칙	6	src_offset	BIGINT	N	K	kafka_offset	M-002	원천 행 번호(오프셋)
-gold	fact_candle_1m	초안	1	market	STRING	N	K	silver_trade.market	G-001	마켓
-gold	fact_candle_1m	초안	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
-gold	fact_candle_1m	초안	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	그 시각에 유효한 마켓 행
-gold	fact_candle_1m	초안	4	date_sk	INT	N	-	minute_start(KST)	G-006	날짜 키
-gold	fact_candle_1m	초안	5	minute_sk	INT	N	-	minute_start(KST)	G-006	분 키
-gold	fact_candle_1m	초안	6	open	DECIMAL(24,8)	N	-	first(price)	G-002	시가
-gold	fact_candle_1m	초안	7	high	DECIMAL(24,8)	N	-	max(price)	G-002	고가
-gold	fact_candle_1m	초안	8	low	DECIMAL(24,8)	N	-	min(price)	G-002	저가
-gold	fact_candle_1m	초안	9	close	DECIMAL(24,8)	N	-	last(price)	G-002	종가
-gold	fact_candle_1m	초안	10	volume	DECIMAL(38,12)	N	-	sum(volume)	G-002	거래량
-gold	fact_candle_1m	초안	11	notional	DECIMAL(38,14)	N	-	sum(notional)	G-002	거래대금
-gold	fact_candle_1m	초안	12	buy_volume	DECIMAL(38,12)	N	-	sum(volume),side=BID	G-002	매수 주도 거래량
-gold	fact_candle_1m	초안	13	sell_volume	DECIMAL(38,12)	N	-	sum(volume),side=ASK	G-002	매도 주도 거래량
-gold	fact_candle_1m	초안	14	trade_count	INT	N	-	count(*)	G-002	체결 건수
-gold	fact_candle_1m	초안	15	vwap	DECIMAL(24,8)	Y	-	notional/volume	G-002	거래량 가중 평균가
-gold	fact_candle_1m	초안	16	is_filled	BOOLEAN	N	-	체결_없음	G-003	직전 종가로 채운 분
-gold	fact_candle_1m	초안	17	has_gap	BOOLEAN	N	-	silver_ingest_gap_겹침	G-004	수집 공백이 걸친 분
-gold	fact_candle_1m	초안	18	revision	INT	N	-	재계산_횟수	G-007	값이 바뀔 때마다 증가
-gold	fact_candle_1m	초안	19	computed_by	STRING	N	-	계산_경로	G-007	stream / daily_recompute / rest_backfill
-gold	fact_candle_1m	초안	20	src_min_event_at	TIMESTAMP	Y	-	min(event_at)	G-008	이 분에 쓴 첫 체결 시각(추적용)
-gold	fact_candle_1m	초안	21	src_max_event_at	TIMESTAMP	Y	-	max(event_at)	G-008	이 분에 쓴 마지막 체결 시각
-gold	fact_candle_1m	초안	22	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
-gold	fact_orderbook_1m	초안	1	market	STRING	N	K	silver_orderbook.market	G-001	마켓
-gold	fact_orderbook_1m	초안	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
-gold	fact_orderbook_1m	초안	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	마켓 행
-gold	fact_orderbook_1m	초안	4	spread_bps_avg	DOUBLE	Y	-	avg(spread_bps)	G-009	1분 평균 스프레드
-gold	fact_orderbook_1m	초안	5	spread_bps_max	DOUBLE	Y	-	max(spread_bps)	G-009	1분 최대 스프레드
-gold	fact_orderbook_1m	초안	6	imbalance_close	DOUBLE	Y	-	last(imbalance_30)	G-009	1분 마지막 쏠림
-gold	fact_orderbook_1m	초안	7	imbalance_avg	DOUBLE	Y	-	avg(imbalance_30)	G-009	1분 평균 쏠림
-gold	fact_orderbook_1m	초안	8	bid_size_l1_5_close	DECIMAL(36,12)	Y	-	last(bid_size_l1_5)	G-009	1분 마지막 매수 1~5줄 합
-gold	fact_orderbook_1m	초안	9	ask_size_l1_5_close	DECIMAL(36,12)	Y	-	last(ask_size_l1_5)	G-009	1분 마지막 매도 1~5줄 합
-gold	fact_orderbook_1m	초안	10	snapshot_count	INT	N	-	count(*)	G-009	호가 메시지 수
-gold	fact_orderbook_1m	초안	11	last_event_at	TIMESTAMP	N	-	max(event_at)	G-008	마지막 호가 시각(추적·호가 나이)
-gold	fact_orderbook_1m	초안	12	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
-gold	dim_market	초안	1	market_sk	BIGINT	N	K	xxhash64(market,valid_from)	G-005	대리 키(다시 만들어도 같은 값)
-gold	dim_market	초안	2	market	STRING	N	-	silver_market_status.market	G-005	마켓
-gold	dim_market	초안	3	base_asset	STRING	N	-	split(market)	G-005	코인
-gold	dim_market	초안	4	quote_currency	STRING	N	-	split(market)	G-005	KRW
-gold	dim_market	초안	5	korean_name	STRING	N	-	korean_name	G-005	한글 이름
-gold	dim_market	초안	6	english_name	STRING	N	-	english_name	G-005	영문 이름
-gold	dim_market	초안	7	is_warning	BOOLEAN	N	-	is_warning	G-005	유의 종목
-gold	dim_market	초안	8	caution_flags	ARRAY<STRING>	N	-	caution_*	G-005	켜진 주의(이름순)
-gold	dim_market	초안	9	valid_from	TIMESTAMP	N	-	min(polled_at)	G-005	유효 시작
-gold	dim_market	초안	10	valid_to	TIMESTAMP	Y	-	다음_valid_from	G-005	유효 끝(현재는 null)
-gold	dim_market	초안	11	is_current	BOOLEAN	N	-	valid_to_is_null	G-005	현재 행
+gold	fact_candle_1m	규칙	1	market	STRING	N	K	silver_trade.market	G-001	마켓
+gold	fact_candle_1m	규칙	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
+gold	fact_candle_1m	규칙	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	그 시각에 유효한 마켓 행
+gold	fact_candle_1m	규칙	4	date_sk	INT	N	-	minute_start(KST)	G-006	날짜 키
+gold	fact_candle_1m	규칙	5	minute_sk	INT	N	-	minute_start(KST)	G-006	분 키
+gold	fact_candle_1m	규칙	6	open	DECIMAL(24,8)	N	-	first(price)	G-002	시가
+gold	fact_candle_1m	규칙	7	high	DECIMAL(24,8)	N	-	max(price)	G-002	고가
+gold	fact_candle_1m	규칙	8	low	DECIMAL(24,8)	N	-	min(price)	G-002	저가
+gold	fact_candle_1m	규칙	9	close	DECIMAL(24,8)	N	-	last(price)	G-002	종가
+gold	fact_candle_1m	규칙	10	volume	DECIMAL(38,12)	N	-	sum(volume)	G-002	거래량
+gold	fact_candle_1m	규칙	11	notional	DECIMAL(38,14)	N	-	sum(notional)	G-002	거래대금
+gold	fact_candle_1m	규칙	12	buy_volume	DECIMAL(38,12)	N	-	sum(volume),side=BID	G-002	매수 주도 거래량
+gold	fact_candle_1m	규칙	13	sell_volume	DECIMAL(38,12)	N	-	sum(volume),side=ASK	G-002	매도 주도 거래량
+gold	fact_candle_1m	규칙	14	trade_count	INT	N	-	count(*)	G-002	체결 건수
+gold	fact_candle_1m	규칙	15	vwap	DECIMAL(24,8)	Y	-	notional/volume	G-002	거래량 가중 평균가
+gold	fact_candle_1m	규칙	16	is_filled	BOOLEAN	N	-	체결_없음	G-003	직전 종가로 채운 분
+gold	fact_candle_1m	규칙	17	has_gap	BOOLEAN	N	-	silver_ingest_gap_겹침	G-004	수집 공백이 걸친 분
+gold	fact_candle_1m	규칙	18	revision	INT	N	-	재계산_횟수	G-007	값이 바뀔 때마다 증가
+gold	fact_candle_1m	규칙	19	computed_by	STRING	N	-	계산_경로	G-007	stream / daily_recompute / rest_backfill
+gold	fact_candle_1m	규칙	20	src_min_event_at	TIMESTAMP	Y	-	min(event_at)	G-008	이 분에 쓴 첫 체결 시각(추적용)
+gold	fact_candle_1m	규칙	21	src_max_event_at	TIMESTAMP	Y	-	max(event_at)	G-008	이 분에 쓴 마지막 체결 시각
+gold	fact_candle_1m	규칙	22	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
+gold	fact_orderbook_1m	규칙	1	market	STRING	N	K	silver_orderbook.market	G-001	마켓
+gold	fact_orderbook_1m	규칙	2	minute_start	TIMESTAMP	N	K	floor(event_at,1분)	G-001	1분 시작(UTC)
+gold	fact_orderbook_1m	규칙	3	market_sk	BIGINT	N	-	dim_market.market_sk	G-005	마켓 행
+gold	fact_orderbook_1m	규칙	4	date_sk	INT	N	-	minute_start(KST)	G-006	날짜 키
+gold	fact_orderbook_1m	규칙	5	minute_sk	INT	N	-	minute_start(KST)	G-006	분 키
+gold	fact_orderbook_1m	규칙	6	spread_bps_avg	DOUBLE	Y	-	avg(spread_bps)	G-009	1분 평균 스프레드
+gold	fact_orderbook_1m	규칙	7	spread_bps_max	DOUBLE	Y	-	max(spread_bps)	G-009	1분 최대 스프레드
+gold	fact_orderbook_1m	규칙	8	imbalance_close	DOUBLE	Y	-	last(imbalance_30)	G-009	1분 마지막 쏠림
+gold	fact_orderbook_1m	규칙	9	imbalance_avg	DOUBLE	Y	-	avg(imbalance_30)	G-009	1분 평균 쏠림
+gold	fact_orderbook_1m	규칙	10	bid_size_l1_5_close	DECIMAL(36,12)	Y	-	last(bid_size_l1_5)	G-009	1분 마지막 매수 1~5줄 합
+gold	fact_orderbook_1m	규칙	11	ask_size_l1_5_close	DECIMAL(36,12)	Y	-	last(ask_size_l1_5)	G-009	1분 마지막 매도 1~5줄 합
+gold	fact_orderbook_1m	규칙	12	snapshot_count	INT	N	-	count(*)	G-009	호가 메시지 수
+gold	fact_orderbook_1m	규칙	13	last_event_at	TIMESTAMP	N	-	max(event_at)	G-008	마지막 호가 시각(추적·호가 나이)
+gold	fact_orderbook_1m	규칙	14	event_date	DATE	N	P	minute_start	G-001	파티션(UTC 날짜)
+gold	dim_market	규칙	1	market_sk	BIGINT	N	K	xxhash64(market,valid_from)	G-005	대리 키(다시 만들어도 같은 값)
+gold	dim_market	규칙	2	market	STRING	N	-	silver_market_status.market	G-005	마켓
+gold	dim_market	규칙	3	base_asset	STRING	N	-	split(market)	G-005	코인
+gold	dim_market	규칙	4	quote_currency	STRING	N	-	split(market)	G-005	KRW
+gold	dim_market	규칙	5	korean_name	STRING	N	-	korean_name	G-005	한글 이름
+gold	dim_market	규칙	6	english_name	STRING	N	-	english_name	G-005	영문 이름
+gold	dim_market	규칙	7	is_warning	BOOLEAN	N	-	is_warning	G-005	유의 종목
+gold	dim_market	규칙	8	caution_flags	ARRAY<STRING>	N	-	caution_*	G-005	켜진 주의(이름순)
+gold	dim_market	규칙	9	valid_from	TIMESTAMP	N	-	min(polled_at)	G-005	유효 시작
+gold	dim_market	규칙	10	valid_to	TIMESTAMP	Y	-	다음_valid_from	G-005	유효 끝(현재는 null)
+gold	dim_market	규칙	11	is_current	BOOLEAN	N	-	valid_to_is_null	G-005	현재 행
+gold	dim_date	규칙	1	date_sk	INT	N	K	KST_날짜	G-006	날짜 키(yyyymmdd)
+gold	dim_date	규칙	2	date_kst	DATE	N	-	KST_날짜	G-006	날짜
+gold	dim_date	규칙	3	day_of_week	INT	N	-	date_kst	G-006	요일(1 월요일 ~ 7 일요일)
+gold	dim_date	규칙	4	is_weekend	BOOLEAN	N	-	date_kst	G-006	토·일
+gold	dim_date	규칙	5	year	INT	N	-	date_kst	G-006	연
+gold	dim_date	규칙	6	month	INT	N	-	date_kst	G-006	월
+gold	dim_date	규칙	7	day	INT	N	-	date_kst	G-006	일
+gold	dim_time_minute	규칙	1	minute_sk	INT	N	K	KST_분	G-006	분 키(0~1439)
+gold	dim_time_minute	규칙	2	hour_kst	INT	N	-	minute_sk	G-006	시
+gold	dim_time_minute	규칙	3	minute_of_hour	INT	N	-	minute_sk	G-006	분
+gold	dim_time_minute	규칙	4	time_bucket	STRING	N	-	minute_sk	G-006	새벽 0~5시 / 오전 6~11시 / 오후 12~17시 / 저녁 18~23시
 gold	recon_row_count	규칙	1	step	STRING	N	K	(단계_이름)	G-010	어느 단계의 개수인가
 gold	recon_row_count	규칙	2	table_name	STRING	N	K	(표_이름)	G-010	대상 표
 gold	recon_row_count	규칙	3	bucket	STRING	N	K	(구분)	G-010	들어온 것 / 남은 것 / 빠진 사유

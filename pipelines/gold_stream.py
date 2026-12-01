@@ -1,0 +1,255 @@
+"""Gold 잡: Silver를 1분 캔들·호가 1분 요약·마켓 차원으로 만든다 (docs/11 G- 규칙).
+
+스트리밍은 Silver에 새 커밋이 생길 때마다, 끝난 분까지 Silver에서 다시 읽어 MERGE한다.
+배치에 든 행을 더하는 방식이 아니므로 같은 배치를 몇 번 실행해도 결과가 같다.
+- 끝난 분: Kafka 칸마다 가장 늦은 시각을 구해, 그중 가장 이른 것에서 WATERMARK를 뺀 곳까지
+- 이미 만든 분도 LOOKBACK만큼 다시 계산한다(REST로 늦게 온 체결). 값이 바뀌면 revision이 는다
+- 그보다 늦은 것은 날짜 단위 다시 계산이 반영한다:
+    spark-submit gold_stream.py --lake=... --from=2026-11-27 --to=2026-11-30
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from datetime import date, datetime, timedelta, timezone
+
+import gold_transform as gt
+import silver_stream as ss
+
+UTC = timezone.utc
+# 실시간 체결은 받는 데 최대 2.2초 걸렸다(540만 건, 09 M32)
+WATERMARK = timedelta(seconds=10)
+LOOKBACK = timedelta(minutes=10)
+# 한 칸에 새 데이터가 없으면 이만큼 기다린 뒤 나머지 칸만 보고 나아간다
+STALL = timedelta(minutes=30)
+# 밀렸을 때 한 배치가 처리할 최대 시간 폭
+MAX_SPAN = timedelta(hours=2)
+FACTS = {"fact_candle_1m": "silver_trade", "fact_orderbook_1m": "silver_orderbook"}
+DIMS = ["dim_market", "dim_date", "dim_time_minute"]
+# 값이 바뀌었는지 볼 때 빼는 칸 (G-007)
+META = {"revision", "computed_by"}
+DATES = (date(2026, 11, 1), date(2027, 12, 31))
+
+
+# Silver를 다른 곳에서 읽을 때만 채운다 (시험: --source)
+SOURCE: dict[str, str] = {}
+
+
+def silver(spark, lake: str, table: str):
+    return spark.read.format("delta").load(f"{SOURCE.get(lake, lake)}/delta/silver/{table}")
+
+
+def gold_path(lake: str, table: str) -> str:
+    return f"{lake}/delta/gold/{table}"
+
+
+def gold(spark, lake: str, table: str):
+    return spark.read.format("delta").load(gold_path(lake, table))
+
+
+def floor_minute(t: datetime) -> datetime:
+    return t.replace(second=0, microsecond=0)
+
+
+def utc(t: datetime) -> datetime:
+    """Spark가 돌려주는 시각(드라이버 시간대의 naive 값)을 UTC로."""
+    return t.astimezone(UTC)
+
+
+def merge(spark, df, table: str, lake: str, names, keys, near: str = "", delete: str = "") -> None:
+    view = f"src_{table}"
+    df.select(*names).createOrReplaceTempView(view)
+    on = " AND ".join(f"t.`{k}` = s.`{k}`" for k in keys) + (f" AND {near}" if near else "")
+    vals = [c for c in names if c not in keys]
+    diff = " OR ".join(f"NOT (t.`{c}` <=> s.`{c}`)" for c in vals if c not in META)
+    sets = ", ".join(
+        f"t.`{c}` = t.`{c}` + 1" if c == "revision" else f"t.`{c}` = s.`{c}`" for c in vals
+    )
+    spark.sql(
+        f"MERGE INTO delta.`{gold_path(lake, table)}` t USING {view} s ON {on} "
+        f"WHEN MATCHED AND ({diff}) THEN UPDATE SET {sets} "
+        "WHEN NOT MATCHED THEN INSERT *"
+        + (f" WHEN NOT MATCHED BY SOURCE AND {delete} THEN DELETE" if delete else "")
+    )
+
+
+def cols(dic, table: str, key: str = "") -> list[str]:
+    return [c["column"] for c in dic[table] if not key or c["key"] == key]
+
+
+def update_dim_market(spark, lake: str, dic) -> None:
+    df = gt.dim_market(silver(spark, lake, "silver_market_status"))
+    merge(spark, df, "dim_market", lake, cols(dic, "dim_market"), ["market_sk"])
+
+
+def create_tables(spark, lake: str, dic) -> None:
+    for t in [*DIMS, *FACTS]:
+        spark.sql(ss.create_sql(gold_path(lake, t), dic[t]))
+    fixed = {"dim_date": gt.dim_date(spark, *DATES), "dim_time_minute": gt.dim_time_minute(spark)}
+    for t, df in fixed.items():
+        merge(spark, df.coalesce(1), t, lake, cols(dic, t), cols(dic, t, "K"))
+
+
+_started: dict[str, datetime] = {}
+
+
+def started_at(spark, lake: str) -> datetime:
+    """수집을 시작한 시각. 그 앞 분은 접속할 때 받은 마지막 체결만 있어 공백으로 본다 (G-004)."""
+    if lake in _started:
+        return _started[lake]
+    t = silver(spark, lake, "silver_trade")
+    first = t.agg({"event_date": "min"}).first()[0]
+    if first is None:
+        return datetime(1970, 1, 1, tzinfo=UTC)
+    got = t.where(f"event_date = DATE'{first}'").agg({"received_at": "min"}).first()[0]
+    _started[lake] = utc(got)
+    return _started[lake]
+
+
+def write_range(spark, table: str, lake: str, dic, lo, hi, by: str, replace: bool) -> None:
+    from pyspark.sql import functions as F
+
+    last = (hi - timedelta(microseconds=1)).date()
+    days = f"event_date BETWEEN DATE'{lo.date()}' AND DATE'{last}'"
+    dim = gold(spark, lake, "dim_market")
+    src = silver(spark, lake, FACTS[table]).where(days)
+    if table == "fact_candle_1m":
+        before = lo - timedelta(minutes=1)
+        prev = gold(spark, lake, table).where(
+            (F.col("event_date") == F.lit(before.date())) & (F.col("minute_start") == F.lit(before))
+        )
+        df = gt.candles(
+            src,
+            prev,
+            silver(spark, lake, "silver_ingest_gap"),
+            gt.last_listed(silver(spark, lake, "silver_market_status")),
+            dim,
+            lo,
+            hi,
+            started_at(spark, lake),
+            by,
+        )
+    else:
+        df = gt.orderbook_1m(src, dim, lo, hi)
+    span = (
+        f"t.{days} AND t.minute_start >= timestamp_seconds({int(lo.timestamp())}) "
+        f"AND t.minute_start < timestamp_seconds({int(hi.timestamp())})"
+    )
+    names, keys = cols(dic, table), cols(dic, table, "K")
+    merge(spark, df, table, lake, names, keys, span, span if replace else "")
+
+
+_parts: dict[tuple[str, str], set[int]] = {}
+
+
+def next_range(spark, table: str, lake: str):
+    """이번에 만들 [lo, hi). 새로 끝난 분이 없으면 None."""
+    from pyspark.sql import functions as F
+
+    src = silver(spark, lake, FACTS[table])
+    g = gold(spark, lake, table)
+    day = g.agg({"event_date": "max"}).first()[0]
+    if day is None:
+        day = src.agg({"event_date": "min"}).first()[0]
+        if day is None:
+            return None
+        first = src.where(f"event_date = DATE'{day}'").agg({"event_at": "min"}).first()[0]
+        done = floor_minute(utc(first))
+    else:
+        last = g.where(f"event_date = DATE'{day}'").agg({"minute_start": "max"}).first()[0]
+        done = utc(last) + timedelta(minutes=1)
+    tops = (
+        src.where((F.col("event_date") >= F.lit(done.date())) & (F.col("event_at") >= F.lit(done)))
+        .groupBy("src_partition")
+        .agg(F.max("event_at").alias("top"), F.min("event_at").alias("low"))
+        .collect()
+    )
+    if not tops:
+        return None
+    known = _parts.setdefault((lake, table), set())
+    if not known:
+        day = src.agg({"event_date": "max"}).first()[0]
+        rows = src.where(f"event_date = DATE'{day}'").select("src_partition").distinct().collect()
+        known.update(r.src_partition for r in rows)
+    known.update(r.src_partition for r in tops)
+    ends = [utc(r.top) for r in tops]
+    late = len(known) > len(tops)
+    if late:
+        # 늦은 칸이 있는데 나머지 칸만 보고 닫으면, 뒤늦게 온 그 칸의 체결이 빠진다
+        ends.append(max(ends) - STALL)
+    elif table != "fact_candle_1m":
+        # 빈 분을 채우지 않는 표는 만들 행이 없는 구간에서 멈추지 않게 다음 데이터로 건너뛴다
+        done = max(done, floor_minute(utc(min(r.low for r in tops))))
+    hi = min(floor_minute(min(ends) - WATERMARK), done + MAX_SPAN)
+    if hi <= done:
+        return None
+    return done - LOOKBACK, done, hi
+
+
+def write_batch(batch, batch_id: int, table: str, lake: str, dic) -> None:
+    spark = batch.sparkSession
+    t0 = time.time()
+    if table == "dim_market":
+        update_dim_market(spark, lake, dic)
+        out = {}
+    else:
+        r = next_range(spark, table, lake)
+        if r is None:
+            return
+        lo, done, hi = r
+        write_range(spark, table, lake, dic, lo, hi, "stream", False)
+        out = {"from": done.isoformat(), "to": hi.isoformat()}
+    out = {"table": table, "batch": batch_id, "seconds": round(time.time() - t0, 1), **out}
+    print(f"GOLD {json.dumps(out)}\n", end="", flush=True)
+
+
+def start(spark, table: str, lake: str, dic, trigger: dict):
+    src = FACTS.get(table, "silver_market_status")
+    return (
+        spark.readStream.format("delta")
+        .option("skipChangeCommits", "true")
+        .load(f"{lake}/delta/silver/{src}")
+        # 배치에 든 행은 쓰지 않고 새 커밋이 왔다는 신호로만 쓴다
+        .writeStream.foreachBatch(lambda b, i: write_batch(b, i, table, lake, dic))
+        .option("checkpointLocation", f"{lake}/checkpoints/gold/{table}")
+        .trigger(**trigger)
+        .queryName(table)
+        .start()
+    )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--lake", required=True)
+    ap.add_argument("--source", default="", help="Silver를 읽을 곳 (기본: --lake)")
+    ap.add_argument("--contracts", default="/app/contracts")
+    ap.add_argument("--from", dest="first", type=date.fromisoformat, required=True, help="UTC 날짜")
+    ap.add_argument("--to", dest="last", type=date.fromisoformat, required=True, help="이 날까지")
+    ap.add_argument("--tables", default=",".join(FACTS))
+    a = ap.parse_args()
+
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("upbit-gold-recompute").getOrCreate()
+    dic = ss.read_dictionary(a.contracts)
+    SOURCE[a.lake] = a.source or a.lake
+    create_tables(spark, a.lake, dic)
+    # 스트리밍 앱이 채우는 표라, 처음 만들 때만 여기서 채운다
+    if gold(spark, a.lake, "dim_market").isEmpty():
+        update_dim_market(spark, a.lake, dic)
+    for t in a.tables.split(","):
+        d = a.first
+        while d <= a.last:
+            t0 = time.time()
+            lo = datetime(d.year, d.month, d.day, tzinfo=UTC)
+            write_range(spark, t, a.lake, dic, lo, lo + timedelta(days=1), "daily_recompute", True)
+            n = gold(spark, a.lake, t).where(f"event_date = DATE'{d}'").count()
+            out = {"table": t, "date": str(d), "rows": n, "seconds": round(time.time() - t0, 1)}
+            print(f"GOLD {json.dumps(out)}\n", end="", flush=True)
+            d += timedelta(days=1)
+
+
+if __name__ == "__main__":
+    main()
