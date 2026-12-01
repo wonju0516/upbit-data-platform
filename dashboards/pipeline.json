@@ -10312,7 +10312,7 @@
    "id": 26,
    "type": "table",
    "title": "일 단위 대사 요약",
-   "description": "일치율은 공백으로 기록돼 빠진 분을 뺀 값. 반올림: 거래량만 10^-15 비율보다 작게 다른 분(같은 분에 포함). 공백 분: 공백이 기록된 분(REST로 채운 분 포함)",
+   "description": "일치율은 공백으로 기록돼 빠진 분을 뺀 값. 반올림: 거래량만 10^-15 비율 이하로 다른 분(불일치에 포함). 공백 분: 공백이 기록된 분(REST로 채운 분 포함)",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -10384,7 +10384,7 @@
      {
       "matcher": {
        "id": "byName",
-       "options": "최저 시간"
+       "options": "마켓×시간 최소"
       },
       "properties": [
        {
@@ -10530,7 +10530,7 @@
        "date": "날짜",
        "complete": "하루 끝",
        "Value #A": "일치율",
-       "Value #B": "최저 시간",
+       "Value #B": "마켓×시간 최소",
        "Value #C": "반올림",
        "Value #D": "공백 분"
       }

@@ -39,7 +39,7 @@ STREAMS = {
 SAMPLE = 100  # 지연을 잴 때 칸마다 볼 최근 메시지 수
 RECON_DIR = os.environ.get("RECON_DIR", "/app/data/recon")
 RECON_DAYS = 7
-RECON_KEYS = ("official", "match", "rounded", "gap_missing", "gap_minutes")
+RECON_KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "gap_minutes")
 LAYERS = ("bronze", "silver", "gold")
 SOURCES = (
     "ingest",
@@ -313,7 +313,8 @@ class Exporter:
             judged = total["official"] - total["gap_missing"]
             if ratios:
                 out.add("upbit_recon_ratio", total["match"] / judged, **label)
-                out.add("upbit_recon_min_hour_ratio", min(ratios), **label)
+                # 마켓 × 1시간 칸의 최소 일치율 (09 9-2절 P2)
+                out.add("upbit_recon_min_hour_ratio", r["market_hour_min"], **label)
             _, m, d = r["date"].split("-")
             out.add("upbit_recon_day", int(m) + int(d) / 100, day=f"d{i}")
             if i == 0:

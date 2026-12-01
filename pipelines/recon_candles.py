@@ -1,10 +1,10 @@
 """Gold 1분 캔들을 업비트 공식 1분 캔들과 시간별로 맞춰 본다 (운영 앱과 따로 도는 읽기 전용 배치).
 
 하루는 UTC 날짜(한국 시각 오전 9시 시작)이고 결과는 --out/<날짜>.json 에 적는다.
-같다고 보는 것: OHLC가 모두 같고 거래량 차이가 1e-8 이하이거나 거래량의 1e-15 이하.
-뒤의 것은 거래량이 수십억인 코인에서 나는 업비트 응답의 반올림 차이라 rounded로 따로 센다.
-공식에 없는 분은 우리도 없어야 한다.
-공백(has_gap)으로 기록된 분이 다르면 gap_missing으로 따로 세고 불일치에 넣지 않는다.
+판정(06 문서 1절): OHLC가 모두 같고 거래량 차이가 1e-8 미만. 공식에 없는 분은 우리도 없어야 한다.
+rounded는 OHLC가 같고 거래량만 비율 1e-15 이하로 다른 분으로, 일치에 넣지 않고 원인 분류로만 센다.
+그 마켓의 그 분에 공백(has_gap)이 기록돼 있으면 gap_missing으로 따로 센다.
+일치율은 마켓 × 1시간 칸으로도 본다(09 9-2절 P2).
 """
 
 import argparse
@@ -17,9 +17,6 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
-
 URL = "https://api.upbit.com/v1/candles/minutes/1?market={}&to={}&count=200"
 OFFICIAL = (
     "opening_price",
@@ -30,7 +27,7 @@ OFFICIAL = (
 )
 TINY = Decimal("1e-8")
 RELATIVE = Decimal("1e-15")
-KEYS = ("official", "match", "rounded", "gap_missing", "only_ours", "gap_minutes")
+KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "only_ours")
 SETTLE = 900  # 오늘을 볼 때 최근 15분은 아직 만드는 중이라 뺀다
 
 
@@ -75,11 +72,35 @@ def official(market, t0, t1, pause):
 
 
 def compare(a, b):
-    """같으면 "match", 반올림만큼만 다르면 "rounded", 다르면 None."""
+    """ "match", 거래량 반올림만큼만 다르면 "rounded", 그 밖은 "diff"."""
+    if a[:4] != b[:4]:
+        return "diff"
     gap = abs(a[4] - b[4])
-    if a[:4] != b[:4] or gap > max(TINY, b[4] * RELATIVE):
-        return None
-    return "match" if gap <= TINY else "rounded"
+    if gap < TINY:
+        return "match"
+    return "rounded" if gap <= b[4] * RELATIVE else "diff"
+
+
+def judge(mine, off, gap_minutes, t0):
+    """한 마켓을 시간별로 센다. mine·off는 {분: (O,H,L,C,V)}, gap_minutes는 이 마켓의 공백 분."""
+    hours = defaultdict(lambda: dict.fromkeys(KEYS, 0))
+    bad = []
+    for t in sorted(off.keys() | mine.keys()):
+        h = hours[(t - t0) // 3600]
+        if t not in off:
+            h["only_ours"] += 1
+            bad.append([t, "only_ours"])
+            continue
+        h["official"] += 1
+        verdict = compare(mine[t], off[t]) if t in mine else "missing"
+        if verdict == "match":
+            h["match"] += 1
+        elif t in gap_minutes:
+            h["gap_missing"] += 1
+        else:
+            h[verdict] += 1
+            bad.append([t, verdict])
+    return hours, bad
 
 
 def main():
@@ -93,6 +114,9 @@ def main():
     t1 = min(t0 + 86400, int(time.time() - SETTLE) // 3600 * 3600)
     if t1 <= t0:
         raise SystemExit("아직 끝난 시간이 없음")
+
+    from pyspark.sql import SparkSession
+    from pyspark.sql import functions as F
 
     spark = SparkSession.builder.getOrCreate()
     rows = (
@@ -111,28 +135,29 @@ def main():
         .where(F.col("m") < t1)
         .collect()
     )
-    # 공백(has_gap)은 채운 분도 포함해 시간별로 센다
     gaps = (
         spark.read.format("delta")
         .load(f"{a.lake}/delta/gold/fact_candle_1m")
         .where((F.col("event_date") == F.lit(a.date)) & F.col("has_gap"))
-        .select(F.unix_seconds("minute_start").alias("m"))
+        .select("market", F.unix_seconds("minute_start").alias("m"))
         .where(F.col("m") < t1)
-        .distinct()
         .collect()
     )
     # 우리 데이터가 하나도 없는 마켓도 봐야 하므로 전체 마켓 목록을 쓴다
     listed = spark.read.format("delta").load(f"{a.lake}/delta/gold/dim_market")
     markets = {r["market"] for r in listed.select("market").distinct().collect()}
     spark.stop()
-    gap_set = {r["m"] for r in gaps}
+    gap_of = defaultdict(set)
+    for r in gaps:
+        gap_of[r["market"]].add(r["m"])
     ours = defaultdict(dict)
     for r in rows:
         ours[r["market"]][r["m"]] = tuple(r)[2:]
 
-    hours = defaultdict(lambda: dict.fromkeys(KEYS, 0))
-    for r in gaps:
-        hours[(r["m"] - t0) // 3600]["gap_minutes"] += 1
+    hours = defaultdict(lambda: {**dict.fromkeys(KEYS, 0), "gap_minutes": 0})
+    for m in {r["m"] for r in gaps}:
+        hours[(m - t0) // 3600]["gap_minutes"] += 1
+    cells = []  # 마켓 × 1시간: [마켓, 시간, 일치, 판정한 분]
     skipped, bad = [], []
     markets = sorted(m for m in markets | ours.keys() if m.startswith("KRW-"))
     for i, market in enumerate(markets):
@@ -140,24 +165,16 @@ def main():
         if off is None:
             skipped.append(market)
             continue
-        mine = ours.get(market, {})
-        for t in off.keys() | mine.keys():
-            h = hours[(t - t0) // 3600]
-            if t in off:
-                h["official"] += 1
-                verdict = compare(mine[t], off[t]) if t in mine else None
-                if verdict:
-                    h["match"] += 1  # rounded는 match에 들어 있다
-                    h["rounded"] += verdict == "rounded"
-                    continue
-                if t in gap_set:
-                    h["gap_missing"] += 1
-                    continue
-            else:
-                h["only_ours"] += 1
-            bad.append(
-                [market, t, [str(x) for x in mine.get(t, ())], [str(x) for x in off.get(t, ())]]
-            )
+        counts, wrong = judge(ours.get(market, {}), off, gap_of[market], t0)
+        for h, c in counts.items():
+            for k, v in c.items():
+                hours[h][k] += v
+            judged = c["official"] - c["gap_missing"]
+            if judged:
+                cells.append([market, h, c["match"], judged])
+        for t, why in wrong:
+            mine = [str(x) for x in ours.get(market, {}).get(t, ())]
+            bad.append([market, t, why, mine, [str(x) for x in off.get(t, ())]])
         if i % 50 == 49:
             print(f"{a.date} {i + 1}/{len(markets)} 불일치 {len(bad)}", flush=True)
 
@@ -170,6 +187,12 @@ def main():
         "skipped": skipped,
         "hours": {str(h): v for h, v in sorted(hours.items())},
         "mismatches": len(bad),
+        "market_hours": len(cells),
+        "market_hours_exact": sum(c[2] == c[3] for c in cells),
+        "market_hour_min": min((c[2] / c[3] for c in cells), default=None),
+        "market_hours_worst": sorted((c for c in cells if c[2] < c[3]), key=lambda c: c[2] / c[3])[
+            :20
+        ],
         "mismatch_sample": bad[:50],
     }
     os.makedirs(a.out, exist_ok=True)
@@ -179,6 +202,7 @@ def main():
     os.replace(tmp, os.path.join(a.out, f"{a.date}.json"))
     total = {k: sum(h[k] for h in hours.values()) for k in KEYS}
     print(f"[recon] {a.date} 마켓 {result['markets']} {total}")
+    print(f"[recon] 마켓×시간 {len(cells)}칸, 최소 {result['market_hour_min']}")
 
 
 if __name__ == "__main__":
