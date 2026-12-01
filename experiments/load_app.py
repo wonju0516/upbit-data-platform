@@ -13,5 +13,8 @@ bronze_stream.TABLES = {
     "lt.trade.raw": "bronze_trade_raw",
     "lt.orderbook.raw": "bronze_orderbook_raw",
     "lt.ticker.raw": "bronze_ticker_raw",
+    # 양이 적은 두 토픽은 운영 것을 그대로 읽는다 (운영과 같은 쿼리 수)
+    "upbit.market.raw": "bronze_market_raw",
+    "ops.ingest_gap": "bronze_ingest_gap",
 }
 stream_app.main()

@@ -27,6 +27,9 @@ def main() -> None:
     ap.add_argument("--from-ms", type=int, required=True, help="원본을 읽기 시작할 Kafka 시각")
     for k in KINDS:
         ap.add_argument(f"--{k}", type=float, required=True, help="초당 건수")
+    ap.add_argument(
+        "--late-min", type=float, default=0, help="0번 칸을 다른 칸보다 이만큼(분) 늦게 보냄"
+    )
     a = ap.parse_args()
 
     admin = AdminClient({"bootstrap.servers": a.bootstrap})
@@ -85,6 +88,9 @@ def main() -> None:
         )
         start = c.offsets_for_times([TopicPartition(topic, p, a.from_ms) for p in range(3)], 10)
         c.assign(start)
+        # 칸마다 보내는 속도가 달라지면 시각이 크게 벌어지므로, 60초 넘게 앞선 칸은 잠시 멈춘다
+        at = {p: a.from_ms for p in range(3)}
+        held: set[int] = set()
         on_cb = cb(kind)
         while time.time() - t0 < a.seconds:
             due = int((time.time() - t0) * rate) - done
@@ -103,8 +109,16 @@ def main() -> None:
                         break
                     except BufferError:
                         time.sleep(0.01)
+                at[m.partition()] = m.timestamp()[1]
                 done += 1
                 nbytes[kind] += len(m.value())
+            lag = {p: t + (a.late_min * 60_000 if p == 0 else 0) for p, t in at.items()}
+            now = {p for p, t in lag.items() if t > min(lag.values()) + 60_000}
+            if now - held:
+                c.pause([TopicPartition(topic, p) for p in now - held])
+            if held - now:
+                c.resume([TopicPartition(topic, p) for p in held - now])
+            held = now
             late[kind] = max(late[kind], (int((time.time() - t0) * rate) - done) / rate)
         c.close()
 
