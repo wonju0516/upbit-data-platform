@@ -37,8 +37,13 @@ def main() -> int:
         fails += not ok
         print("PASS" if ok else "FAIL", *msg, flush=True)
 
+    def pinned(path: str):
+        # 검사 도중 새 배치가 들어와도 세는 대상이 바뀌지 않게 버전을 고정한다
+        v = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
+        return spark.read.format("delta").option("versionAsOf", v).load(path)
+
     def load(name: str):
-        return spark.read.format("delta").load(f"{a.lake}/delta/silver/{name}")
+        return pinned(f"{a.lake}/delta/silver/{name}")
 
     def total(df):
         return tuple(df.agg(F.count("*"), F.sum(F.col("h").cast("decimal(38,0)"))).first())
@@ -58,8 +63,7 @@ def main() -> int:
             pos = p if pos is None else pos.unionByName(p)
         end = pos.groupBy("src_partition").agg(F.max("src_offset").alias("end"))
         b = (
-            spark.read.format("delta")
-            .load(f"{a.source or a.lake}/delta/bronze/{bronze}")
+            pinned(f"{a.source or a.lake}/delta/bronze/{bronze}")
             .join(F.broadcast(end), F.col("kafka_partition") == F.col("src_partition"))
             .where("kafka_offset <= end")
             .drop("src_partition", "end")
