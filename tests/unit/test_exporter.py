@@ -199,6 +199,13 @@ class NamesTest(unittest.TestCase):
     def test_dashboard_and_alerts_use_existing_metrics(self):
         code = (ROOT / "docker/monitor/exporter.py").read_text(encoding="utf-8")
         made = set(re.findall(r'"(upbit_[a-z0-9_]+)"', code))
+        # PC 밖 감시기가 내보내는 이름 (docker/monitor/watcher.py)
+        made |= set(
+            re.findall(
+                r"(upbit_watch_[a-z0-9_]+)",
+                (ROOT / "docker/monitor/watcher.py").read_text(encoding="utf-8"),
+            )
+        )
         for key in ex.RECON_KEYS if ex else ():
             made.add(f"upbit_recon_{key.removesuffix('_minutes')}_minutes")
         for name in ("live_datanodes", "under_replicated_blocks", "missing_blocks"):
@@ -259,6 +266,9 @@ class NamesTest(unittest.TestCase):
         self.assertIn("increase(upbit_ingest_gap_events_total[3m]) > 0", gap)
         self.assertIn("group_left(at, gap_s, reason, side, backfilled, failed)", gap)
         self.assertIn("upbit_ingest_last_gap_info", gap)
+        # 같은 순간 노트북(PC 밖)도 끊겼는지 붙인다 (09 M54)
+        self.assertIn("group_left(outside)", gap)
+        self.assertIn("upbit_watch_gap_events_total", gap)
         lag = rules["ingest-lag"]
         self.assertIn('upbit_ingest_lag_ms{quantile="p99"} > 3000', lag)
         # 진짜 지연 = 5분 창 중앙값 300ms 초과 (순간 튐은 울리지 않음, 09 지연 판단 기준)

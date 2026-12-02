@@ -1,0 +1,17 @@
+# 노트북 WSL에서 PC 밖 업비트 감시기를 돌린다 (docker/monitor/watcher.py, 09 M54).
+#   cp docker/monitor/upbit-watcher.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now upbit-watcher
+# 새 이미지 없이 WSL의 python3(표준 라이브러리만)로 돈다. 지표는 127.0.0.1:9103에만 연다.
+[Unit]
+Description=upbit 밖 감시기 (같은 순간 PC 밖에서도 끊겼는지)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/upbit/docker/monitor/watcher.py
+Restart=always
+RestartSec=5
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

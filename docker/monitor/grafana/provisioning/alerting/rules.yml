@@ -57,11 +57,11 @@ groups:
         condition: C
         noDataState: OK
         execErrState: Error
-        for: 0s
+        for: 30s
         labels: {severity: general}
-        annotations: {summary: "{{ $labels.type }} 연결이 {{ $labels.at }}부터 {{ $labels.gap_s }}초 끊겼다 다시 붙음. 원인 {{ $labels.reason }}, 판정 {{ $labels.side }} (UPBIT 업비트 쪽 · LOCAL 우리 쪽 · UNKNOWN 못 가림), 체결 보충 {{ $labels.backfilled }}건, 보충 못 한 마켓 {{ $labels.failed }}", value: "최근 3분 끊김 {{ $values.A.Value }}번 (기준: 1번 이상, 짧은 끊김도 모두 알림)", impact: "끊긴 동안 그 종류에 공백이 생깁니다. 체결은 REST로 보충하고, 호가·현재가는 공백으로만 기록됩니다", action: "PC에서 docker logs upbit-collector 로 끊김 원인(SERVER_CLOSE·SILENCE, 업비트/우리 쪽 판정)과 공백 길이, 체결 보충 건수를 확인하세요. 자주 반복되면 업비트 공지를 보세요"}
+        annotations: {summary: "{{ $labels.type }} 연결이 {{ $labels.at }}부터 {{ $labels.gap_s }}초 끊겼다 다시 붙음. 원인 {{ $labels.reason }}, 판정 {{ $labels.side }} (UPBIT 업비트 쪽 · LOCAL 우리 쪽 · UNKNOWN 못 가림), 체결 보충 {{ $labels.backfilled }}건, 보충 못 한 마켓 {{ $labels.failed }}. 밖(노트북): {{ $labels.outside }}", value: "최근 3분 끊김 {{ $values.A.Value }}번 (기준: 1번 이상, 짧은 끊김도 모두 알림)", impact: "끊긴 동안 그 종류에 공백이 생깁니다. 체결은 REST로 보충하고, 호가·현재가는 공백으로만 기록됩니다", action: "PC에서 docker logs upbit-collector 로 끊김 원인(SERVER_CLOSE·SILENCE, 업비트/우리 쪽 판정)과 공백 길이, 체결 보충 건수를 확인하세요. 자주 반복되면 업비트 공지를 보세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "((increase(upbit_ingest_gap_events_total[3m]) > 0) * on(type) group_left(at, gap_s, reason, side, backfilled, failed) upbit_ingest_last_gap_info * on() group_left(work) upbit_work_info) or on(type) (increase(upbit_ingest_gap_events_total[3m]) > 0)"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "(((increase(upbit_ingest_gap_events_total[3m]) > 0) * on(type) group_left(at, gap_s, reason, side, backfilled, failed) upbit_ingest_last_gap_info * on() group_left(work) upbit_work_info) * on(type) group_left(outside) ((label_replace(max by (type) (increase(upbit_watch_gap_events_total[5m])) > 0, \"outside\", \"노트북도 끊김 → 업비트 쪽\", \"\", \"\") * 0 + 1) or on(type) (label_replace(max by (type) (increase(upbit_watch_gap_events_total[5m])) == 0, \"outside\", \"노트북은 정상 → 집 경로·PC 쪽이거나 업비트 서버 하나\", \"\", \"\") * 0 + 1))) or on(type) ((increase(upbit_ingest_gap_events_total[3m]) > 0) * on(type) group_left(at, gap_s, reason, side, backfilled, failed) upbit_ingest_last_gap_info * on() group_left(work) upbit_work_info) or on(type) (increase(upbit_ingest_gap_events_total[3m]) > 0)"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: ingest-lag
         title: "수집 지연 높음"

@@ -10,6 +10,9 @@ scrape_configs:
       # upbit 컨테이너만 남긴다
       - {source_labels: [__name__, name], separator: ";", regex: "container_.*;(|[^u].*)", action: drop}
       - {regex: "id|image", action: labeldrop}
+  # 노트북의 PC 밖 업비트 감시기 (docker/monitor/upbit-watcher.service, 09 M54)
+  - job_name: watcher
+    static_configs: [{targets: ["127.0.0.1:9103"]}]
   - job_name: prometheus
     static_configs: [{targets: ["127.0.0.1:9090"]}]
   - job_name: grafana
