@@ -1,4 +1,4 @@
-"""contract_check.py가 볼 범위(끝난 하루, 호가 시간)를 정한다.
+"""contract_check.py·silver_check.py가 볼 범위(끝난 하루, 호가 시간)를 정한다.
 
 Spark 없이 시험할 수 있게 따로 둔다.
 """

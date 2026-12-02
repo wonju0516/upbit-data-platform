@@ -1,7 +1,8 @@
 """데이터 사전(contracts)과 실제 데이터 대조 (docs/11·12). 쓰기는 하지 않는다.
 
 Bronze: 저장된 표의 칸·타입·빈 값. Silver: 변환을 Bronze에 돌려 본 결과의 칸·타입·빈 값·키,
-건수 대사(M-003), 추적(M-002), 재현(M-019). 만들어지지 않은 Gold·AI 표는 SKIP으로 찍는다.
+건수 대사(M-003), 추적(M-002), 재현(M-019). Gold는 칸·타입만 보고(내용은 gold_check.py),
+아직 없는 Gold·AI 표는 SKIP으로 찍는다.
 
     spark-submit /app/pipelines/contract_check.py --contracts /contracts [--date 2026-12-01]
 
@@ -284,9 +285,22 @@ def main() -> int:
                 F.max_by("price", k).alias("c"),
                 F.sum("volume").cast("string").alias("v"),
             ).coalesce(1).write.mode("overwrite").option("header", True).csv(a.candles_out)
+    # Gold: 칸·타입만 본다. 내용(Silver와 건수, 키, 빈 칸, 차원, 값의 앞뒤)은 gold_check.py가 본다
     for table, cols in dic.items():
-        if cols[0]["layer"] in ("gold", "ai_ready"):
-            print("SKIP", table, "아직 표가 없음 (사전만 검사)")
+        layer = cols[0]["layer"]
+        if layer not in ("gold", "ai_ready"):
+            continue
+        path = f"{a.lake}/delta/{layer}/{table}"
+        try:
+            df = spark.read.format("delta").load(path)
+        except Exception as e:  # 표가 없을 때 Delta가 내는 오류 종류가 여럿이라 한꺼번에 받음
+            if "not a Delta table" in str(e) or "PATH_NOT_FOUND" in str(e):
+                print("SKIP", table, "아직 표가 없음 (사전만 검사)", flush=True)
+                continue
+            raise
+        schema_check(df, table, cols)
+        extra = set(df.columns) - {c["column"] for c in cols}
+        say(not extra, f"{table} 사전에 없는 칸", str(extra) if extra else "없음")
     print("계약 검사:", "FAIL" if FAILS else "PASS", FAILS)
     return 1 if FAILS else 0
 

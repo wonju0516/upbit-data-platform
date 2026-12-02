@@ -4,6 +4,9 @@
 - 건수 대사: Bronze = Silver + 중복 + 격리 + 제외, 위치(칸·오프셋)가 겹치거나 빠지지 않음
 - 키 유일
 - --recompute: 잘라 낸 Bronze를 한꺼번에 다시 계산한 결과와 모든 칸이 같은지
+- --date: Bronze의 그 한국 날짜(ingest_date)와, 그 Bronze 위치에서 나온 네 표의 행만 본다 (#12).
+  --recompute와 함께 쓰지 않는다. 하루만 다시 계산하면 전날에 원본이 있는 중복이 정상으로 보여
+  맞는 데이터도 틀렸다고 나오기 때문이다.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+import check_scope
 import silver_stream as ss
 import silver_transform as st
 
@@ -22,7 +26,17 @@ def main() -> int:
     ap.add_argument("--contracts", default="/app/contracts")
     ap.add_argument("--tables", default=",".join(st.TRANSFORMS))
     ap.add_argument("--recompute", action="store_true")
+    ap.add_argument("--date", default="", help="이 한국 날짜(ingest_date) 하루만, 끝난 날만")
     a = ap.parse_args()
+    try:
+        day = check_scope.finished_day(a.date, check_scope.today_kst()) if a.date else None
+    except ValueError as e:
+        print("범위 오류:", e, flush=True)
+        return 2
+    if day and a.recompute:
+        print("범위 오류: --date와 --recompute는 함께 쓰지 않습니다", flush=True)
+        return 2
+    print("범위:", day or "처리한 곳까지 전체", flush=True)
 
     from pyspark import StorageLevel
     from pyspark.sql import SparkSession
@@ -56,11 +70,15 @@ def main() -> int:
         parts = {"silver": load(t)}
         for s in ss.SIDE:
             parts[s[7:]] = load(s).where(F.col("source_table") == bronze)
-        n = {k: v.count() for k, v in parts.items()}
-        pos = None
-        for v in parts.values():
-            p = v.select(*st.TRACE)
-            pos = p if pos is None else pos.unionByName(p)
+
+        def positions(ps):
+            out = None
+            for v in ps.values():
+                p = v.select(*st.TRACE)
+                out = p if out is None else out.unionByName(p)
+            return out
+
+        pos = positions(parts)
         end = pos.groupBy("src_partition").agg(F.max("src_offset").alias("end"))
         b = (
             pinned(f"{a.source or a.lake}/delta/bronze/{bronze}")
@@ -68,6 +86,16 @@ def main() -> int:
             .where("kafka_offset <= end")
             .drop("src_partition", "end")
         )
+        if day:
+            b = b.where(F.col("ingest_date") == F.lit(day.isoformat()).cast("date"))
+            here = b.select(
+                F.col("kafka_topic").alias("src_topic"),
+                F.col("kafka_partition").alias("src_partition"),
+                F.col("kafka_offset").alias("src_offset"),
+            )
+            parts = {k: v.join(here, st.TRACE, "left_semi") for k, v in parts.items()}
+            pos = positions(parts)
+        n = {k: v.count() for k, v in parts.items()}
         n_b = b.count()
         n_u = pos.distinct().count()
         say(sum(n.values()) == n_b, t, f"건수 대사: Bronze {n_b} = {n}")
