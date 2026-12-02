@@ -15,7 +15,7 @@ groups:
         execErrState: Error
         for: 2m
         labels: {severity: general}
-        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다"}
+        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다", value: "PC 지표 응답 없음 (기준: 2분 넘게)", impact: "PC 상태를 볼 수 없어 이 동안은 다른 경보도 울리지 않습니다", action: "PC가 켜져 있는지, Tailscale이 연결돼 있는지, PC에서 upbit-exporter 컨테이너가 도는지 확인하세요. 지표만 끊기고 수집은 PC에서 계속될 수 있습니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "up{job=\"upbit\"} == 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -26,7 +26,7 @@ groups:
         execErrState: Error
         for: 5m
         labels: {severity: general}
-        annotations: {summary: "지표 수집기가 이 부분을 읽지 못합니다: {{ $labels.source }}"}
+        annotations: {summary: "지표 수집기가 이 부분을 읽지 못합니다: {{ $labels.source }}", value: "이 부분 읽기 실패 (기준: 5분 넘게)", impact: "그 부분의 대시보드 카드와 경보가 멈춰 있습니다", action: "PC에서 docker logs upbit-exporter 로 그 부분의 오류를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_scrape_ok == 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -37,7 +37,7 @@ groups:
         execErrState: Error
         for: 1m
         labels: {severity: general}
-        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다"}
+        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다", value: "{{ humanizeDuration $values.A.Value }} 동안 갱신 없음 (기준: 60초)", impact: "새 시세가 들어오지 않아 Bronze부터 Gold까지 모든 표가 멈춥니다", action: "PC에서 upbit-collector 컨테이너 상태와 다시 시작 횟수, 로그를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_collector_state_age_seconds > 60"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -48,7 +48,7 @@ groups:
         execErrState: Error
         for: 1m
         labels: {severity: general}
-        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }}"}
+        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }}", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 60초)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -59,7 +59,7 @@ groups:
         execErrState: Error
         for: 5m
         labels: {severity: general}
-        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다"}
+        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다", value: "쌓인 파일 {{ $values.A.Value }}개 (기준: 0개)", impact: "뒤 단계가 늦어집니다. 브로커가 돌아오면 다시 보내므로 데이터는 보통 빠지지 않습니다", action: "Kafka 브로커 3대 상태를 확인하세요. 브로커가 돌아오면 수집기가 쌓인 파일을 다시 보냅니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_spool_files > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -70,7 +70,7 @@ groups:
         execErrState: Error
         for: 2m
         labels: {severity: general}
-        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대"}
+        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대", value: "{{ $values.A.Value }}대 / 3대", impact: "사본을 3개 다 두지 못합니다. 2대 밑으로 내려가면 쓰기가 멈춥니다(min.insync 2)", action: "PC에서 꺼진 upbit-kafka 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_brokers < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -81,7 +81,7 @@ groups:
         execErrState: Error
         for: 5m
         labels: {severity: general}
-        annotations: {summary: "사본이 부족한 파티션이 있습니다"}
+        annotations: {summary: "사본이 부족한 파티션이 있습니다", value: "사본 부족 파티션 {{ $values.A.Value }}개 (기준: 0개)", impact: "이 상태에서 브로커가 하나 더 꺼지면 쓰기가 멈출 수 있습니다", action: "브로커가 다시 따라잡는 중인지 보세요. 계속되면 브로커 로그와 메모리를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_under_replicated_partitions > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -92,7 +92,7 @@ groups:
         execErrState: Error
         for: 10m
         labels: {severity: general}
-        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다"}
+        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다", value: "{{ humanize $values.A.Value }}건 밀림 (기준: 10만 건)", impact: "Bronze가 실시간을 못 따라가 뒤 표가 늦어집니다. 3일 넘게 밀리면 Kafka에서 지워져 빠집니다", action: "스트리밍 앱(upbit-bronze)이 살아 있는지, 대시보드에서 배치 시간이 길어졌는지 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_consumer_lag > 100000"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -103,7 +103,7 @@ groups:
         execErrState: Error
         for: 1m
         labels: {severity: general}
-        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }}"}
+        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }}", value: "마지막 갱신 뒤 {{ humanizeDuration $values.A.Value }} (기준: 10분)", impact: "그 표와 그 표를 읽는 뒤 표가 멈춰 있습니다", action: "스트리밍 앱 로그에서 그 쿼리의 오류를 찾고, 앱이 살아 있으면 HDFS 상태를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_table_age_seconds{table=~\"bronze_(trade|orderbook|ticker)_raw|silver_(trade|orderbook|ticker)|fact_.*\"} > 600"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -114,7 +114,7 @@ groups:
         execErrState: Error
         for: 0s
         labels: {severity: general}
-        annotations: {summary: "silver_quarantine에 새 기록이 생겼습니다"}
+        annotations: {summary: "silver_quarantine에 새 기록이 생겼습니다", value: "최근 15분 동안 격리 표가 {{ humanize $values.A.Value }}번 바뀜", impact: "형식이 깨진 메시지가 본표에 들어가지 못하고 격리 표로 갔습니다", action: "silver_quarantine에 새로 들어온 행의 이유(깨진 JSON, 필수 값 없음)를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "increase(upbit_table_version{table=\"silver_quarantine\"}[15m]) > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -125,7 +125,7 @@ groups:
         execErrState: Error
         for: 2m
         labels: {severity: general}
-        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대"}
+        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대", value: "{{ $values.A.Value }}대 / 3대", impact: "사본을 3개 다 두지 못합니다. 더 꺼지면 쓰기가 실패할 수 있습니다", action: "PC에서 꺼진 upbit-datanode 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_live_datanodes < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -136,7 +136,7 @@ groups:
         execErrState: Error
         for: 1m
         labels: {severity: general}
-        annotations: {summary: "빠지거나 깨진 조각이 있습니다"}
+        annotations: {summary: "빠지거나 깨진 조각이 있습니다", value: "빠지거나 깨진 조각 {{ $values.A.Value }}개 (기준: 0개)", impact: "그 조각이 든 파일을 읽을 수 없습니다. 데이터가 없어졌을 수 있습니다", action: "NameNode 화면이나 hdfs fsck 로 어느 파일의 조각인지 확인하세요. 사본 3개가 모두 없어진 경우입니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_missing_blocks + upbit_hdfs_corrupt_blocks > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -147,7 +147,7 @@ groups:
         execErrState: Error
         for: 15m
         labels: {severity: general}
-        annotations: {summary: "사본이 부족한 조각이 15분 넘게 남았습니다"}
+        annotations: {summary: "사본이 부족한 조각이 15분 넘게 남았습니다", value: "사본 부족 조각 {{ $values.A.Value }}개 (기준: 0개)", impact: "이 사이에 다른 DataNode가 꺼지면 조각을 잃을 수 있습니다", action: "꺼진 DataNode가 있는지 확인하세요. DataNode가 돌아오면 사본은 저절로 다시 만들어집니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_under_replicated_blocks > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -158,7 +158,7 @@ groups:
         execErrState: Error
         for: 2m
         labels: {severity: general}
-        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대"}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대", value: "{{ $values.A.Value }}대 / 2대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -169,7 +169,7 @@ groups:
         execErrState: Error
         for: 3m
         labels: {severity: general}
-        annotations: {summary: "executor {{ $values.A.Value }}개"}
+        annotations: {summary: "executor {{ $values.A.Value }}개", value: "{{ $values.A.Value }}개 / 2개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -180,7 +180,7 @@ groups:
         execErrState: Error
         for: 0s
         labels: {severity: general}
-        annotations: {summary: "스트리밍 앱이 다시 시작됐습니다"}
+        annotations: {summary: "스트리밍 앱이 다시 시작됐습니다", value: "켜진 지 {{ humanizeDuration $values.A.Value }}", impact: "몇 분 동안 처리가 멈췄다가 체크포인트에서 이어집니다", action: "앱 로그에서 꺼진 이유(메모리 부족 등)를 확인하세요. 체크포인트에서 이어지므로 데이터는 보통 빠지지 않습니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_app_uptime_seconds < 300"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -191,7 +191,7 @@ groups:
         execErrState: Error
         for: 10m
         labels: {severity: general}
-        annotations: {summary: "드라이버 메모리가 한도의 95%를 넘었습니다"}
+        annotations: {summary: "드라이버 메모리가 한도의 95%를 넘었습니다", value: "한도의 {{ humanizePercentage $values.A.Value }} (기준: 95%)", impact: "곧 앱이 메모리 부족으로 꺼졌다 다시 켜질 수 있습니다", action: "대시보드에서 앱 메모리가 계속 오르는지 보세요. 한도를 넘으면 앱이 꺼졌다 다시 켜집니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "container_memory_rss{name=\"upbit-bronze\"} / container_spec_memory_limit_bytes{name=\"upbit-bronze\"} > 0.95"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -202,7 +202,7 @@ groups:
         execErrState: Error
         for: 5m
         labels: {severity: general}
-        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB)"}
+        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB)", value: "{{ humanize1024 $values.A.Value }}B 남음 (기준: 3GB)", impact: "컨테이너가 메모리 부족으로 꺼질 수 있습니다", action: "프로젝트 밖 프로그램을 끄세요. 2GB 아래로 내려가면 하던 시험을 멈춥니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_wsl_memory_available_bytes < 3e9"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -213,7 +213,7 @@ groups:
         execErrState: Error
         for: 10m
         labels: {severity: general}
-        annotations: {summary: "PC 디스크 여유가 30% 아래입니다"}
+        annotations: {summary: "PC 디스크 여유가 30% 아래입니다", value: "{{ humanizePercentage $values.A.Value }} 남음 (기준: 30%)", impact: "디스크가 차면 Kafka와 HDFS 쓰기가 실패합니다", action: "오래된 시험 데이터와 Kafka 보관량을 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_disk_free_bytes / upbit_disk_total_bytes < 0.3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -229,7 +229,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다 (30분 넘게 계속)"}
+        annotations: {summary: "PC가 꺼졌거나 네트워크가 끊겼거나 지표 수집기가 멈췄습니다 (30분 넘게 계속)", value: "PC 지표 응답 없음 (기준: 2분 넘게)", impact: "PC 상태를 볼 수 없어 이 동안은 다른 경보도 울리지 않습니다", action: "PC가 켜져 있는지, Tailscale이 연결돼 있는지, PC에서 upbit-exporter 컨테이너가 도는지 확인하세요. 지표만 끊기고 수집은 PC에서 계속될 수 있습니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "up{job=\"upbit\"} == 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -240,7 +240,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다 (30분 넘게 계속)"}
+        annotations: {summary: "수집기 상태 파일이 1분 넘게 갱신되지 않았습니다 (30분 넘게 계속)", value: "{{ humanizeDuration $values.A.Value }} 동안 갱신 없음 (기준: 60초)", impact: "새 시세가 들어오지 않아 Bronze부터 Gold까지 모든 표가 멈춥니다", action: "PC에서 upbit-collector 컨테이너 상태와 다시 시작 횟수, 로그를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_collector_state_age_seconds > 60"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -251,7 +251,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }} (30분 넘게 계속)"}
+        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }} (30분 넘게 계속)", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 60초)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -262,7 +262,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다 (30분 넘게 계속)"}
+        annotations: {summary: "수집기가 Kafka에 보내지 못하고 파일에 쌓고 있습니다 (30분 넘게 계속)", value: "쌓인 파일 {{ $values.A.Value }}개 (기준: 0개)", impact: "뒤 단계가 늦어집니다. 브로커가 돌아오면 다시 보내므로 데이터는 보통 빠지지 않습니다", action: "Kafka 브로커 3대 상태를 확인하세요. 브로커가 돌아오면 수집기가 쌓인 파일을 다시 보냅니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_spool_files > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -273,7 +273,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        annotations: {summary: "살아 있는 브로커 {{ $values.A.Value }}대 (30분 넘게 계속)", value: "{{ $values.A.Value }}대 / 3대", impact: "사본을 3개 다 두지 못합니다. 2대 밑으로 내려가면 쓰기가 멈춥니다(min.insync 2)", action: "PC에서 꺼진 upbit-kafka 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_brokers < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -284,7 +284,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다 (30분 넘게 계속)"}
+        annotations: {summary: "{{ $labels.topic }} 적체가 10만 건을 넘었습니다 (30분 넘게 계속)", value: "{{ humanize $values.A.Value }}건 밀림 (기준: 10만 건)", impact: "Bronze가 실시간을 못 따라가 뒤 표가 늦어집니다. 3일 넘게 밀리면 Kafka에서 지워져 빠집니다", action: "스트리밍 앱(upbit-bronze)이 살아 있는지, 대시보드에서 배치 시간이 길어졌는지 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_consumer_lag > 100000"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -295,7 +295,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }} (30분 넘게 계속)"}
+        annotations: {summary: "10분 넘게 갱신되지 않음: {{ $labels.table }} (30분 넘게 계속)", value: "마지막 갱신 뒤 {{ humanizeDuration $values.A.Value }} (기준: 10분)", impact: "그 표와 그 표를 읽는 뒤 표가 멈춰 있습니다", action: "스트리밍 앱 로그에서 그 쿼리의 오류를 찾고, 앱이 살아 있으면 HDFS 상태를 확인하세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_table_age_seconds{table=~\"bronze_(trade|orderbook|ticker)_raw|silver_(trade|orderbook|ticker)|fact_.*\"} > 600"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -306,7 +306,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        annotations: {summary: "살아 있는 DataNode {{ $values.A.Value }}대 (30분 넘게 계속)", value: "{{ $values.A.Value }}대 / 3대", impact: "사본을 3개 다 두지 못합니다. 더 꺼지면 쓰기가 실패할 수 있습니다", action: "PC에서 꺼진 upbit-datanode 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_live_datanodes < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -317,7 +317,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "빠지거나 깨진 조각이 있습니다 (30분 넘게 계속)"}
+        annotations: {summary: "빠지거나 깨진 조각이 있습니다 (30분 넘게 계속)", value: "빠지거나 깨진 조각 {{ $values.A.Value }}개 (기준: 0개)", impact: "그 조각이 든 파일을 읽을 수 없습니다. 데이터가 없어졌을 수 있습니다", action: "NameNode 화면이나 hdfs fsck 로 어느 파일의 조각인지 확인하세요. 사본 3개가 모두 없어진 경우입니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_missing_blocks + upbit_hdfs_corrupt_blocks > 0"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -328,7 +328,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대 (30분 넘게 계속)"}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대 (30분 넘게 계속)", value: "{{ $values.A.Value }}대 / 2대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -339,7 +339,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "executor {{ $values.A.Value }}개 (30분 넘게 계속)"}
+        annotations: {summary: "executor {{ $values.A.Value }}개 (30분 넘게 계속)", value: "{{ $values.A.Value }}개 / 2개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
@@ -350,7 +350,7 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB) (30분 넘게 계속)"}
+        annotations: {summary: "WSL 여유가 3GB 아래입니다 (멈춤 기준 2GB) (30분 넘게 계속)", value: "{{ humanize1024 $values.A.Value }}B 남음 (기준: 3GB)", impact: "컨테이너가 메모리 부족으로 꺼질 수 있습니다", action: "프로젝트 밖 프로그램을 끄세요. 2GB 아래로 내려가면 하던 시험을 멈춥니다"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_wsl_memory_available_bytes < 3e9"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}

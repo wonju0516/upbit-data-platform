@@ -1,13 +1,43 @@
 apiVersion: 1
+# 보내는 이름과 아이콘은 Discord 웹훅 쪽 설정을 쓴다(use_discord_username).
+# 이 파일은 환경 변수를 바꿔 넣으므로 틀 안에서 달러 기호를 쓰지 않는다.
+templates:
+  - orgId: 1
+    name: upbit
+    template: |
+      {{ define "upbit.title" }}{{ .CommonLabels.alertname }}{{ end }}
+      {{ define "upbit.message" }}{{ range .Alerts }}{{ if eq .Status "firing" }}### {{ if eq .Labels.severity "urgent" }}🚨 긴급{{ else }}🔴 일반{{ end }} · {{ .Labels.alertname }}
+      **무엇이 잘못됐나** {{ .Annotations.summary }}
+      {{ if .Annotations.value }}**지금 값** {{ .Annotations.value }}
+      {{ end }}{{ if .Annotations.impact }}**영향** {{ .Annotations.impact }}
+      {{ end }}{{ if .Annotations.action }}**할 일** {{ .Annotations.action }}
+      {{ end }}**언제** {{ .StartsAt.Local.Format "01-02 15:04:05" }}부터
+      {{ else }}### 🟢 해결 · {{ .Labels.alertname }}
+      **풀린 문제** {{ .Annotations.summary }}
+      **언제** {{ .StartsAt.Local.Format "01-02 15:04:05" }} ~ {{ .EndsAt.Local.Format "01-02 15:04:05" }}
+      {{ end }}
+      {{ end }}{{ end }}
 contactPoints:
   - orgId: 1
     name: general
     receivers:
-      - {uid: discord-general, type: discord, settings: {url: "$DISCORD_WEBHOOK_GENERAL"}}
+      - uid: discord-general
+        type: discord
+        settings:
+          url: "$DISCORD_WEBHOOK_GENERAL"
+          use_discord_username: true
+          title: '{{ template "upbit.title" . }}'
+          message: '{{ template "upbit.message" . }}'
   - orgId: 1
     name: urgent
     receivers:
-      - {uid: discord-urgent, type: discord, settings: {url: "$DISCORD_WEBHOOK_URGENT"}}
+      - uid: discord-urgent
+        type: discord
+        settings:
+          url: "$DISCORD_WEBHOOK_URGENT"
+          use_discord_username: true
+          title: '{{ template "upbit.title" . }}'
+          message: '{{ template "upbit.message" . }}'
 policies:
   - orgId: 1
     receiver: general
