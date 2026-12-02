@@ -19,7 +19,8 @@ from confluent_kafka import Consumer, TopicPartition
 
 BOOTSTRAP = os.environ.get("BOOTSTRAP", "kafka-1:19092,kafka-2:19092,kafka-3:19092")
 NAMENODE = os.environ.get("NAMENODE", "http://namenode:9870")
-SPARK_MASTER = os.environ.get("SPARK_MASTER", "http://spark-master:8080")
+# master 둘 중 일하는(ALIVE) 쪽을 읽는다. 대기(STANDBY) 쪽은 worker가 0으로 보인다 (09 M56)
+SPARK_MASTER = os.environ.get("SPARK_MASTER", "http://spark-master:8080,http://spark-master-2:8080")
 SPARK_DRIVER = os.environ.get("SPARK_DRIVER", "http://upbit-bronze:4040")
 INGEST_DIR = os.environ.get("INGEST_DIR", "/app/data/ingest")
 PORT = int(os.environ.get("PORT", "9101"))
@@ -403,8 +404,21 @@ class Exporter:
         ]:
             out.add(f"upbit_hdfs_{name}", b[key])
 
+    def alive_master(self):
+        seen = []
+        for url in SPARK_MASTER.split(","):
+            try:
+                m = json.loads(fetch(f"{url}/json/"))
+            except (OSError, ValueError) as err:
+                seen.append(f"{url} {type(err).__name__}")
+                continue
+            if m.get("status") == "ALIVE":
+                return m
+            seen.append(f"{url} {m.get('status')}")
+        raise RuntimeError("일하는 Spark master 없음: " + ", ".join(seen))
+
     def spark(self, out):
-        m = json.loads(fetch(f"{SPARK_MASTER}/json/"))
+        m = self.alive_master()
         out.add("upbit_spark_workers_alive", sum(w["state"] == "ALIVE" for w in m["workers"]))
         out.add("upbit_spark_apps_running", len(m["activeapps"]))
         apps = json.loads(fetch(f"{SPARK_DRIVER}/api/v1/applications"))

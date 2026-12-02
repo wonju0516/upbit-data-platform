@@ -53,7 +53,8 @@ x-hadoop: &hadoop
   depends_on:
     hdfs-perms: {condition: service_completed_successfully}
 
-# Spark Standalone 클러스터 (master 1 + worker 2). 근거: 09 3절. 상한은 시작값이고 실측으로 조정
+# Spark Standalone 클러스터 (master 2 + worker 2). master는 ZooKeeper 3대로 하나만 일하고 하나는 대기한다
+# (09 M34·M38·M56). 근거: 09 3절. 상한은 시작값이고 실측으로 조정
 x-spark-worker: &spark-worker
   image: upbit-spark:local
   init: true
@@ -61,7 +62,7 @@ x-spark-worker: &spark-worker
   depends_on:
     spark-master: {condition: service_healthy}
   # --memory는 executor 힙의 합. 지금은 worker마다 스트리밍 executor 1개(1GB)만 들어간다
-  command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
+  command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077,spark-master-2:7077", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
   environment:
     SPARK_DAEMON_MEMORY: 256m
     SPARK_WORKER_OPTS: -Dspark.worker.cleanup.enabled=true
@@ -214,7 +215,8 @@ services:
     command:
       - /opt/spark/bin/spark-submit
       # 처리(executor)는 worker에서 돌고 이 컨테이너는 드라이버(client 모드)다. 근거: 09 M26
-      - --master=spark://spark-master:7077
+      # master 둘 중 일하는 쪽에 붙고, 바뀌면 다시 붙는다 (09 M56)
+      - --master=spark://spark-master:7077,spark-master-2:7077
       # Gold 쿼리 3개를 더한 뒤 1g에서 힙이 부족해 죽음 (2026-12-01, 09 M35). 되돌리려면 1g와 mem_limit 2g
       - --driver-memory=1536m
       - --driver-java-options=-XX:G1PeriodicGCInterval=60000
@@ -249,17 +251,129 @@ services:
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
 
+  # ZooKeeper 3대: Spark master 중 누가 일할지 정한다. 새 이미지 없이 hadoop 이미지 안의 ZooKeeper를 쓴다 (09 M34·M56)
+  zk-perms:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown hadoop:users /z1 /z2 /z3"]
+    volumes: ["zk-1-data:/z1", "zk-2-data:/z2", "zk-3-data:/z3"]
+    restart: "no"
+
+  zk-1:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    hostname: zk-1
+    container_name: upbit-zk-1
+    init: true
+    depends_on:
+      zk-perms: {condition: service_completed_successfully}
+    entrypoint: ["/bin/bash", "-c", "echo 1 > /zk/myid; exec java -Xmx128m -cp '/opt/hadoop/share/hadoop/common/lib/*:/opt/hadoop/etc/hadoop' org.apache.zookeeper.server.quorum.QuorumPeerMain /conf/zoo.cfg"]
+    environment: {MALLOC_ARENA_MAX: "2"}
+    mem_limit: 384m
+    volumes: ["./zookeeper/zoo.cfg:/conf/zoo.cfg:ro", "zk-1-data:/zk"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/2181; echo srvr >&3; grep -q Mode <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
+  zk-2:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    hostname: zk-2
+    container_name: upbit-zk-2
+    init: true
+    depends_on:
+      zk-perms: {condition: service_completed_successfully}
+    entrypoint: ["/bin/bash", "-c", "echo 2 > /zk/myid; exec java -Xmx128m -cp '/opt/hadoop/share/hadoop/common/lib/*:/opt/hadoop/etc/hadoop' org.apache.zookeeper.server.quorum.QuorumPeerMain /conf/zoo.cfg"]
+    environment: {MALLOC_ARENA_MAX: "2"}
+    mem_limit: 384m
+    volumes: ["./zookeeper/zoo.cfg:/conf/zoo.cfg:ro", "zk-2-data:/zk"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/2181; echo srvr >&3; grep -q Mode <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
+  zk-3:
+    image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
+    hostname: zk-3
+    container_name: upbit-zk-3
+    init: true
+    depends_on:
+      zk-perms: {condition: service_completed_successfully}
+    entrypoint: ["/bin/bash", "-c", "echo 3 > /zk/myid; exec java -Xmx128m -cp '/opt/hadoop/share/hadoop/common/lib/*:/opt/hadoop/etc/hadoop' org.apache.zookeeper.server.quorum.QuorumPeerMain /conf/zoo.cfg"]
+    environment: {MALLOC_ARENA_MAX: "2"}
+    mem_limit: 384m
+    volumes: ["./zookeeper/zoo.cfg:/conf/zoo.cfg:ro", "zk-3-data:/zk"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/2181; echo srvr >&3; grep -q Mode <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
   spark-master:
     image: upbit-spark:local
     hostname: spark-master
     container_name: upbit-spark-master
     init: true
-    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
-    environment: {SPARK_DAEMON_MEMORY: 256m, MALLOC_ARENA_MAX: "2"}
+    depends_on:
+      zk-1: {condition: service_healthy}
+      zk-2: {condition: service_healthy}
+      zk-3: {condition: service_healthy}
+    # ZooKeeper 과반을 확인한 뒤 켠다. 과반 없이 켜지면 투표에 끼지 못하는 master로 남는다 (09 M38)
+    command: ["/bin/bash", "/start-master.sh", "zk-1:2181,zk-2:2181,zk-3:2181", "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+      MALLOC_ARENA_MAX: "2"
+      SPARK_DAEMON_JAVA_OPTS: "-Dspark.deploy.recoveryMode=ZOOKEEPER -Dspark.deploy.zookeeper.url=zk-1:2181,zk-2:2181,zk-3:2181 -Dspark.deploy.zookeeper.dir=/spark"
     mem_limit: 512m
     ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./spark/start-master.sh:/start-master.sh:ro"]
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/spark-master/7077"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
+  spark-master-2:
+    image: upbit-spark:local
+    hostname: spark-master-2
+    container_name: upbit-spark-master-2
+    init: true
+    depends_on:
+      zk-1: {condition: service_healthy}
+      zk-2: {condition: service_healthy}
+      zk-3: {condition: service_healthy}
+    # ZooKeeper 과반을 확인한 뒤 켠다. 과반 없이 켜지면 투표에 끼지 못하는 master로 남는다 (09 M38)
+    command: ["/bin/bash", "/start-master.sh", "zk-1:2181,zk-2:2181,zk-3:2181", "--host", "spark-master-2", "--port", "7077", "--webui-port", "8080"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+      MALLOC_ARENA_MAX: "2"
+      SPARK_DAEMON_JAVA_OPTS: "-Dspark.deploy.recoveryMode=ZOOKEEPER -Dspark.deploy.zookeeper.url=zk-1:2181,zk-2:2181,zk-3:2181 -Dspark.deploy.zookeeper.dir=/spark"
+    mem_limit: 512m
+    ports: ["127.0.0.1:8081:8080"]
+    volumes: ["./spark/start-master.sh:/start-master.sh:ro"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/spark-master-2/7077"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -335,6 +449,9 @@ services:
     restart: "no"
 
 volumes:
+  zk-1-data:
+  zk-2-data:
+  zk-3-data:
   hdfs-nn:
   hdfs-dn-1:
   hdfs-dn-2:

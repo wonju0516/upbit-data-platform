@@ -170,6 +170,30 @@ class ExporterTest(unittest.TestCase):
                 with self.assertRaises(ValueError):  # collect가 잡아 scrape_ok{source="work"}=0
                     ex.Exporter().work(out)
 
+    def test_spark_reads_alive_master(self):
+        pages = {
+            "http://m1:8080/json/": json.dumps(
+                {"status": "STANDBY", "workers": [], "activeapps": []}
+            ),
+            "http://m2:8080/json/": json.dumps(
+                {"status": "ALIVE", "workers": [{"state": "ALIVE"}] * 2, "activeapps": [1]}
+            ),
+        }
+
+        def fetch(url):
+            if url not in pages:
+                raise OSError("연결 안 됨")
+            return pages[url]
+
+        with (
+            mock.patch.object(ex, "SPARK_MASTER", "http://m0:8080,http://m1:8080,http://m2:8080"),
+            mock.patch.object(ex, "fetch", fetch),
+        ):
+            self.assertEqual(ex.Exporter().alive_master()["status"], "ALIVE")
+            pages["http://m2:8080/json/"] = pages["http://m1:8080/json/"]
+            with self.assertRaises(RuntimeError):  # 일하는 master가 없으면 scrape_ok=0
+                ex.Exporter().alive_master()
+
     def recon(self, hours, **extra):
         day = {"date": "2026-11-30", "complete": True, "checked_at": 1, "market_hour_min": 0.5}
         zero = dict.fromkeys(("rounded", "diff", "missing", "gap_missing", "gap_minutes"), 0)
