@@ -261,7 +261,8 @@ class NamesTest(unittest.TestCase):
         self.assertIn("upbit_ingest_last_gap_info", gap)
         lag = rules["ingest-lag"]
         self.assertIn('upbit_ingest_lag_ms{quantile="p99"} > 3000', lag)
-        self.assertIn('min_over_time(upbit_ingest_lag_ms{quantile="p99"}[2m]) > 1000', lag)
+        # 진짜 지연 = 5분 창 중앙값 300ms 초과 (순간 튐은 울리지 않음, 09 지연 판단 기준)
+        self.assertIn('quantile_over_time(0.5, upbit_ingest_lag_ms{quantile="p99"}[5m]) > 300', lag)
         for u in ("ingest-silence", "ingest-reconnect", "ingest-lag"):
             # 작업 표시나 끊김 기록이 없어도 경보가 사라지지 않게 원래 식을 "or"로 남긴다
             self.assertIn(work, rules[u], u)
