@@ -224,6 +224,18 @@ class NamesTest(unittest.TestCase):
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 
+    def test_reconnect_alert_sends_no_resolve(self):
+        """끊겼다 다시 붙음은 이미 끝난 일이라 해결 메시지를 따로 보내지 않는다 (09 M49)."""
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/notify.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("disableResolveMessage: true", text)
+        self.assertIn('[alertname, "=", "수집 연결 끊겼다 다시 붙음"]], group_by', text)
+        rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('title: "수집 연결 끊겼다 다시 붙음"', rules)  # 이름을 바꾸면 경로도 함께
+
     def test_reconnect_and_lag_rules(self):
         """끊김은 10초에 바로, 다시 붙으면 원인·판정과 함께, 지연은 오래 크면 알린다 (09 M49)."""
         text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
