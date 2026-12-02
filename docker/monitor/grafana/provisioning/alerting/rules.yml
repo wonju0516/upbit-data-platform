@@ -118,6 +118,17 @@ groups:
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_kafka_consumer_lag > 100000"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: batch-slow
+        title: "Spark 배치 밀림"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "배치 하나가 1분 주기보다 오래 걸립니다: {{ $labels.query }}", value: "마지막 배치 {{ humanizeDuration $values.A.Value }} (기준: 60초가 5분 계속, 평소 최대 42초)", impact: "새 데이터가 들어오는 속도를 못 따라가 Kafka 적체가 늘고 Silver·Gold가 늦어집니다. 계속되면 '테이블 정지'·'Kafka 적체'로 이어집니다", action: "스트리밍 앱의 메모리·CPU와 그 쿼리의 입력 건수를 보고, 부하가 일시적인지(따라잡는 중) 계속인지 확인하세요"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_query_batch_seconds > 60"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: table-stale
         title: "테이블 정지"
         condition: C

@@ -220,9 +220,18 @@ class NamesTest(unittest.TestCase):
         )
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
-        self.assertEqual((len(rules), len(urgent)), (33, 12))
+        self.assertEqual((len(rules), len(urgent)), (34, 12))
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
+
+    def test_batch_slow_rule(self):
+        """1분 주기보다 오래 걸리는 배치가 5분 이어지면 알린다 (09 M51)."""
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        block = text[text.index("uid: batch-slow") : text.index("uid: table-stale")]
+        self.assertIn('expr: "upbit_query_batch_seconds > 60"', block)
+        self.assertIn("for: 5m", block)
 
     def test_reconnect_alert_sends_no_resolve(self):
         """끊겼다 다시 붙음은 이미 끝난 일이라 해결 메시지를 따로 보내지 않는다 (09 M49)."""
