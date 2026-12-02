@@ -80,6 +80,29 @@ class ExporterTest(unittest.TestCase):
             ex.Exporter().lag(out, {("t", 0): (0, 100), ("t", 1): (0, 50)})
         self.assertEqual(values(out), {'upbit_kafka_consumer_lag{topic="t"}': "15"})
 
+    def test_ingest_lag_counts_realtime_only(self):
+        def msg(source, stream_type, sent, got):
+            p = {"timestamp": sent}
+            if stream_type:
+                p["stream_type"] = stream_type
+            body = {"source": source, "received_at_ms": got, "payload": p}
+            return mock.Mock(value=lambda: json.dumps(body))
+
+        msgs = [
+            msg("upbit_ws", "REALTIME", 1000, 1040),
+            msg("upbit_ws", "REALTIME", 1000, 1060),
+            msg("upbit_ws", "SNAPSHOT", 1000, 18_000_000),  # 재구독 직후 마지막 상태(몇 시간 전)
+            msg("upbit_rest", None, 1000, 9_000_000),  # REST로 메운 체결
+        ]
+        e = ex.Exporter()
+        e.ends = lambda: (None, {("upbit.trade.raw", 0): (0, 4), ("ops.ingest_gap", 0): (0, 0)})
+        e.read = lambda parts, ends: msgs if parts and parts[0].topic == "upbit.trade.raw" else []
+        out = ex.Out()
+        e.stream(out)
+        v = values(out)
+        self.assertEqual(v['upbit_ingest_lag_ms{type="trade",quantile="p99"}'], "60")
+        self.assertEqual(v['upbit_ingest_lag_ms{type="trade",quantile="p50"}'], "60")
+
     def recon(self, hours, **extra):
         day = {"date": "2026-11-30", "complete": True, "checked_at": 1, "market_hour_min": 0.5}
         zero = dict.fromkeys(("rounded", "diff", "missing", "gap_missing", "gap_minutes"), 0)

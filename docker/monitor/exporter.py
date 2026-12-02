@@ -193,7 +193,11 @@ class Exporter:
         return got
 
     def stream(self, out):
-        """수집 지연(업비트 전송 시각 → 수신 시각)과 끊김 기록."""
+        """수집 지연(업비트 전송 시각 → 수신 시각)과 끊김 기록.
+
+        지연은 WebSocket 실시간(REALTIME) 메시지만 센다. 구독 직후 종목마다 오는 SNAPSHOT은
+        마지막 상태를 다시 보내는 것이라 시각이 몇 시간 전일 수 있다(09 M47).
+        """
         _, ends = self.ends()
         for kind, topic in STREAMS.items():
             parts = [
@@ -204,7 +208,7 @@ class Exporter:
             lags = []
             for m in self.read(parts, ends):
                 v = json.loads(m.value())
-                if v["source"] == "upbit_ws":
+                if v["source"] == "upbit_ws" and v["payload"].get("stream_type") == "REALTIME":
                     lags.append(v["received_at_ms"] - v["payload"]["timestamp"])
             lags.sort()
             for q in (50, 99):
