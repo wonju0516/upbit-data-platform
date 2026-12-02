@@ -3,7 +3,9 @@
 Bronze: 저장된 표의 칸·타입·빈 값. Silver: 변환을 Bronze에 돌려 본 결과의 칸·타입·빈 값·키,
 건수 대사(M-003), 추적(M-002), 재현(M-019). 만들어지지 않은 Gold·AI 표는 SKIP으로 찍는다.
 
-    spark-submit /app/pipelines/contract_check.py --contracts /contracts [--orderbook-hours ...]
+    spark-submit /app/pipelines/contract_check.py --contracts /contracts [--date 2026-12-01]
+
+--date를 주면 Bronze의 그 한국 날짜(ingest_date) 하나만 읽는다. 끝난 날만 받는다.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import json
 import sys
 from decimal import Decimal
 
+import check_scope
 import silver_transform as st
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -45,11 +48,15 @@ def null_check(df, table, cols) -> None:
     say(not bad, f"{table} 빈 값", f"필수 {len(req)}칸 {bad if bad else ''}")
 
 
-def snapshot(spark, path):
-    """지금 버전으로 고정해 읽는다. 검사 도중 수집이 계속돼도 같은 데이터를 본다 (M-019)."""
+def snapshot(spark, path, day=None):
+    """지금 버전으로 고정해 읽는다. 검사 도중 수집이 계속돼도 같은 데이터를 본다 (M-019).
+    day가 있으면 그 ingest_date 파티션만 읽는다."""
     v = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
-    print("  버전", path.rsplit("/", 1)[-1], v, flush=True)
-    return spark.read.format("delta").option("versionAsOf", v).load(path)
+    print("  버전", path.rsplit("/", 1)[-1], v, day or "전체", flush=True)
+    df = spark.read.format("delta").option("versionAsOf", v).load(path)
+    return (
+        df if day is None else df.where(F.col("ingest_date") == F.lit(day.isoformat()).cast("date"))
+    )
 
 
 def fingerprint(df, names):
@@ -169,10 +176,18 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lake", default="/data")
     ap.add_argument("--contracts", default="/contracts")
-    ap.add_argument("--orderbook-hours", default="2026-11-27/21")
+    ap.add_argument("--date", default="", help="이 한국 날짜(ingest_date) 하루만, 끝난 날만")
+    ap.add_argument("--orderbook-hours", default="", help="날짜/시,... 없으면 --date 하루 전체")
     ap.add_argument("--candles-out", default="")
     ap.add_argument("--tables", default="", help="이 Silver 표만 (쉼표로 구분)")
     a = ap.parse_args()
+    try:
+        day = check_scope.finished_day(a.date, check_scope.today_kst()) if a.date else None
+        hours = check_scope.orderbook_hours(a.orderbook_hours, day)
+    except ValueError as e:
+        print("범위 오류:", e, flush=True)
+        return 2
+    print("범위:", day or "Bronze 전체", "호가", hours or "하루 전체", flush=True)
     spark = SparkSession.builder.appName("upbit-contract-check").getOrCreate()
     with open(f"{a.contracts}/columns.tsv", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
@@ -182,7 +197,7 @@ def main() -> int:
     injected(spark)
     for table, cols in dic.items():
         if cols[0]["layer"] == "bronze" and not a.tables:
-            df = snapshot(spark, f"{a.lake}/delta/bronze/{table}")
+            df = snapshot(spark, f"{a.lake}/delta/bronze/{table}", day)
             schema_check(df, table, cols)
             extra = set(df.columns) - {c["column"] for c in cols}
             say(not extra, f"{table} 사전에 없는 칸", str(extra) if extra else "없음")
@@ -193,12 +208,11 @@ def main() -> int:
             continue
         cols = dic[table]
         names = [c["column"] for c in cols]
-        bronze = snapshot(spark, f"{a.lake}/delta/bronze/{src}")
-        if table == "silver_orderbook":
+        bronze = snapshot(spark, f"{a.lake}/delta/bronze/{src}", day)
+        if table == "silver_orderbook" and hours:
             cond = F.lit(False)
-            for h in a.orderbook_hours.split(","):
-                d, hh = h.split("/")
-                cond = cond | ((F.col("ingest_date") == d) & (F.col("ingest_hour") == int(hh)))
+            for d, hh in hours:
+                cond = cond | ((F.col("ingest_date") == d) & (F.col("ingest_hour") == hh))
             bronze = bronze.where(cond)
         n_bronze = bronze.count()
         done = st.mark_duplicates(fn(bronze), table)
