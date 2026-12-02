@@ -11,10 +11,12 @@ templates:
       {{ if .Annotations.value }}**지금 값** {{ .Annotations.value }}
       {{ end }}{{ if .Annotations.impact }}**영향** {{ .Annotations.impact }}
       {{ end }}{{ if .Annotations.action }}**할 일** {{ .Annotations.action }}
+      {{ end }}{{ if .Labels.work }}**그때 작업** {{ .Labels.work }}
       {{ end }}**언제** {{ .StartsAt.Local.Format "01-02 15:04:05" }}부터
       {{ else }}### 🟢 해결 · {{ .Labels.alertname }}
       **풀린 문제** {{ .Annotations.summary }}
-      **언제** {{ .StartsAt.Local.Format "01-02 15:04:05" }} ~ {{ .EndsAt.Local.Format "01-02 15:04:05" }}
+      {{ if .Labels.work }}**그때 작업** {{ .Labels.work }}
+      {{ end }}      **언제** {{ .StartsAt.Local.Format "01-02 15:04:05" }} ~ {{ .EndsAt.Local.Format "01-02 15:04:05" }}
       {{ end }}
       {{ end }}{{ end }}
 contactPoints:
@@ -41,10 +43,11 @@ contactPoints:
 policies:
   - orgId: 1
     receiver: general
-    group_by: [alertname]
-    group_wait: 30s
+    # 종류(type)가 다르면 따로 바로 보낸다 (체결 끊김 뒤 호가 끊김이 5분 늦게 묶여 오지 않게)
+    group_by: [alertname, type]
+    group_wait: 10s
     group_interval: 5m
     # 같은 경보는 1시간에 1번
     repeat_interval: 1h
     routes:
-      - {receiver: urgent, object_matchers: [[severity, "=", urgent]], group_by: [alertname], repeat_interval: 1h}
+      - {receiver: urgent, object_matchers: [[severity, "=", urgent]], group_by: [alertname, type], repeat_interval: 1h}

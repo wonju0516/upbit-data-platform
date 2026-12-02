@@ -46,11 +46,33 @@ groups:
         condition: C
         noDataState: OK
         execErrState: Error
-        for: 1m
+        for: 0s
         labels: {severity: general}
-        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }}", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 60초)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
+        annotations: {summary: "지금 수신이 끊겼습니다: {{ $labels.type }}. 다시 붙으면 이 경보가 '해결'로 풀리고, 원인·판정은 '수집 연결 끊겼다 다시 붙음'으로 옵니다", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 10초, 수집기가 끊김으로 보고 다시 연결하는 기준과 같음)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "((upbit_ingest_silence_seconds > 10) * on() group_left(work) upbit_work_info) or on(type) (upbit_ingest_silence_seconds > 10)"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: ingest-reconnect
+        title: "수집 연결 끊겼다 다시 붙음"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "{{ $labels.type }} 연결이 {{ $labels.at }}부터 {{ $labels.gap_s }}초 끊겼다 다시 붙음. 원인 {{ $labels.reason }}, 판정 {{ $labels.side }} (UPBIT 업비트 쪽 · LOCAL 우리 쪽 · UNKNOWN 못 가림), 체결 보충 {{ $labels.backfilled }}건, 보충 못 한 마켓 {{ $labels.failed }}", value: "최근 3분 끊김 {{ $values.A.Value }}번 (기준: 1번 이상, 짧은 끊김도 모두 알림)", impact: "끊긴 동안 그 종류에 공백이 생깁니다. 체결은 REST로 보충하고, 호가·현재가는 공백으로만 기록됩니다", action: "PC에서 docker logs upbit-collector 로 끊김 원인(SERVER_CLOSE·SILENCE, 업비트/우리 쪽 판정)과 공백 길이, 체결 보충 건수를 확인하세요. 자주 반복되면 업비트 공지를 보세요"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "((increase(upbit_ingest_gap_events_total[3m]) > 0) * on(type) group_left(at, gap_s, reason, side, backfilled, failed) upbit_ingest_last_gap_info * on() group_left(work) upbit_work_info) or on(type) (increase(upbit_ingest_gap_events_total[3m]) > 0)"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: ingest-lag
+        title: "수집 지연 높음"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "업비트 전송 → 수집기 수신 지연이 큽니다: {{ $labels.type }}", value: "p99 {{ $values.A.Value }}ms (기준: 2분 내내 1초 넘음, 또는 한 번이라도 3초 넘음)", impact: "이 동안 받은 시세가 늦습니다. 데이터가 빠지지는 않지만 지연 지표와 초 단위 분석에 영향이 있습니다", action: "세 종류가 함께 늦은지 보세요. 함께 늦으면 PC(CPU·메모리, upbit-collector)나 네트워크, 한 종류만이면 업비트 쪽일 수 있습니다. 매분 0~1초에 잠깐 0.7초까지 튀는 것은 알려진 현상이라 울리지 않게 했습니다(09 M45·M48)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "(max by (type) (upbit_ingest_lag_ms{quantile=\"p99\"} > 3000 or min_over_time(upbit_ingest_lag_ms{quantile=\"p99\"}[2m]) > 1000) * on() group_left(work) upbit_work_info) or on(type) max by (type) (upbit_ingest_lag_ms{quantile=\"p99\"} > 3000 or min_over_time(upbit_ingest_lag_ms{quantile=\"p99\"}[2m]) > 1000)"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: spool
         title: "Kafka에 못 보내 쌓이는 중"
@@ -251,9 +273,9 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "1분 넘게 들어오지 않음: {{ $labels.type }} (30분 넘게 계속)", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 60초)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
+        annotations: {summary: "수신이 30분 넘게 끊겨 있습니다: {{ $labels.type }}", value: "{{ humanizeDuration $values.A.Value }} 동안 수신 없음 (기준: 10초 끊김이 30분 계속)", impact: "그 종류에 공백이 생깁니다. 체결은 나중에 REST로 보충되지만 호가·현재가는 빈 채로 남습니다", action: "업비트 쪽 문제인지(다른 종류는 들어오는지, 업비트 공지) 먼저 보고, 수집기 로그에서 다시 연결한 기록을 확인하세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ingest_silence_seconds > 60"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "((upbit_ingest_silence_seconds > 10) * on() group_left(work) upbit_work_info) or on(type) (upbit_ingest_silence_seconds > 10)"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: spool-urgent
         title: "[긴급] Kafka에 못 보내 쌓이는 중"

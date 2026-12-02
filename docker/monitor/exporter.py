@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 
@@ -36,8 +37,11 @@ STREAMS = {
     "orderbook": "upbit.orderbook.raw",
     "ticker": "upbit.ticker.raw",
 }
+KST = timezone(timedelta(hours=9))  # 컨테이너 시간대는 UTC라 알림 시각을 한국 시각으로 고정
 SAMPLE = 100  # 지연을 잴 때 칸마다 볼 최근 메시지 수
 RECON_DIR = os.environ.get("RECON_DIR", "/app/data/recon")
+# 운영 PC에서 조사·시험을 돌리는 동안의 표시 (tools/work_mark.py가 씀, 09 경보 운영 규칙)
+WORK_FILE = os.environ.get("WORK_FILE", "/app/data/ops/work.json")
 RECON_DAYS = 7
 RECON_KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "gap_minutes")
 LAYERS = ("bronze", "silver", "gold")
@@ -52,6 +56,7 @@ SOURCES = (
     "queries",
     "hdfs",
     "spark",
+    "work",
 )
 RECON_FILE = re.compile(r"^\d{4}-\d\d-\d\d\.json$")
 VERSION = re.compile(r"^(\d{20})\.json$")
@@ -108,6 +113,7 @@ class Exporter:
         self.reader = None
         self.gap_next = None
         self.gaps = {k: [0, 0] for k in STREAMS}  # 끊긴 횟수, 끊긴 ms
+        self.last_gap = {}  # 종류 → 마지막 끊김 기록 (원인·판정을 경보에 붙임)
         self.quarantine = {}  # 로그 파일 이름 → 늘어난 행 수
         self.last = {}  # 표 → (마지막 로그 파일 이름, 버전, 쓴 시각 ms)
 
@@ -223,10 +229,42 @@ class Exporter:
                 if v["msg_type"] in self.gaps:
                     self.gaps[v["msg_type"]][0] += 1
                     self.gaps[v["msg_type"]][1] += v["gap_ms"]
+                    self.last_gap[v["msg_type"]] = v
                 self.gap_next = m.offset() + 1
         for kind, (n, ms) in self.gaps.items():
             out.add("upbit_ingest_gap_events_total", n, type=kind)
             out.add("upbit_ingest_gap_ms_total", ms, type=kind)
+        for kind, g in self.last_gap.items():
+            # 값은 늘 1이고 내용은 라벨에 둔다.
+            # 경보가 종류(type)로 이어 붙여 알림에 원인·판정을 쓴다
+            out.add(
+                "upbit_ingest_last_gap_info",
+                1,
+                type=kind,
+                at=datetime.fromtimestamp(g["gap_start_ms"] / 1000, KST).strftime("%m-%d %H:%M:%S"),
+                gap_s=f"{g['gap_ms'] / 1000:.1f}",
+                reason=g.get("reason") or "-",
+                side=g.get("fault_side") or "-",
+                backfilled="-" if g.get("backfilled_trades") is None else g["backfilled_trades"],
+                failed="-"
+                if g.get("backfill_failed_markets") is None
+                else g["backfill_failed_markets"],
+            )
+
+    def work(self, out):
+        """운영 PC에서 돌던 조사·시험. 표시가 없으면 "없음".
+
+        경보가 이 값을 붙여 누구 때문인지 가리게 한다.
+        """
+        try:
+            with open(WORK_FILE, encoding="utf-8") as f:
+                w = json.load(f)
+        except FileNotFoundError:
+            out.add("upbit_work_info", 1, work="없음")
+            return
+        what = re.sub(r'["\\\n]', " ", str(w["what"]))[:120]
+        since = datetime.fromtimestamp(w["since"], KST).strftime("%H:%M")
+        out.add("upbit_work_info", 1, work=f"{what} ({since}부터)")
 
     def lag(self, out, ends):
         """Bronze가 다음에 읽을 위치(체크포인트)와 Kafka 끝의 차이."""

@@ -103,6 +103,73 @@ class ExporterTest(unittest.TestCase):
         self.assertEqual(v['upbit_ingest_lag_ms{type="trade",quantile="p99"}'], "60")
         self.assertEqual(v['upbit_ingest_lag_ms{type="trade",quantile="p50"}'], "60")
 
+    def test_last_gap_info_carries_cause(self):
+        gaps = [
+            {
+                "msg_type": "trade",
+                "gap_start_ms": 1,
+                "gap_ms": 11000,
+                "reason": "SILENCE",
+                "fault_side": "UPBIT",
+                "backfilled_trades": 10,
+                "backfill_failed_markets": 0,
+            },
+            {
+                "msg_type": "trade",
+                "gap_start_ms": 2,
+                "gap_ms": 1500,
+                "reason": "CONN_LOST",
+                "fault_side": "UNKNOWN",
+                "backfilled_trades": 2670,
+                "backfill_failed_markets": 0,
+            },
+            {
+                "msg_type": "orderbook",
+                "gap_start_ms": 3,
+                "gap_ms": 3200,
+                "reason": "SERVER_CLOSE",
+                "fault_side": "UPBIT",
+                "backfilled_trades": None,
+            },
+        ]
+        msgs = [
+            mock.Mock(value=lambda g=g: json.dumps(g), offset=lambda i=i: i)
+            for i, g in enumerate(gaps)
+        ]
+        e = ex.Exporter()
+        e.ends = lambda: (None, {("ops.ingest_gap", 0): (0, 3)})
+        e.read = lambda parts, ends: msgs if parts and parts[0].topic == "ops.ingest_gap" else []
+        out = ex.Out()
+        e.stream(out)
+        info = [x for x in out.lines if x.startswith("upbit_ingest_last_gap_info{")]
+        self.assertEqual(len(info), 2)  # 종류마다 마지막 하나
+        trade = next(x for x in info if 'type="trade"' in x)
+        want = ('reason="CONN_LOST"', 'side="UNKNOWN"', 'gap_s="1.5"', 'backfilled="2670"')
+        for part in (*want, 'at="01-01 09:00:00"'):  # 한국 시각
+            self.assertIn(part, trade)
+        book = next(x for x in info if 'type="orderbook"' in x)
+        self.assertIn('backfilled="-"', book)
+        self.assertIn('failed="-"', book)
+        self.assertEqual(values(out)['upbit_ingest_gap_events_total{type="trade"}'], "2")
+
+    def test_work_info(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "work.json"
+            with mock.patch.object(ex, "WORK_FILE", str(f)):
+                out = ex.Out()
+                ex.Exporter().work(out)
+                self.assertEqual(out.lines[-1], 'upbit_work_info{work="없음"} 1')
+                f.write_text(json.dumps({"what": 'Claude: "verify.sh"', "since": 0}))
+                out = ex.Out()
+                ex.Exporter().work(out)
+                self.assertIn(
+                    "Claude:  verify.sh ", out.lines[-1]
+                )  # 따옴표는 라벨을 깨지 않게 뺀다
+                self.assertIn("(09:00부터)", out.lines[-1])  # 한국 시각
+                f.write_text("{깨진")
+                with self.assertRaises(ValueError):  # collect가 잡아 scrape_ok{source="work"}=0
+                    ex.Exporter().work(out)
+
     def recon(self, hours, **extra):
         day = {"date": "2026-11-30", "complete": True, "checked_at": 1, "market_hour_min": 0.5}
         zero = dict.fromkeys(("rounded", "diff", "missing", "gap_missing", "gap_minutes"), 0)
@@ -153,9 +220,31 @@ class NamesTest(unittest.TestCase):
         )
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
-        self.assertEqual((len(rules), len(urgent)), (31, 12))
+        self.assertEqual((len(rules), len(urgent)), (33, 12))
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
+
+    def test_reconnect_and_lag_rules(self):
+        """끊김은 10초에 바로, 다시 붙으면 원인·판정과 함께, 지연은 오래 크면 알린다 (09 M49)."""
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
+        rules = {k: v.replace('\\"', '"') for k, v in rules.items()}
+        work = "* on() group_left(work) upbit_work_info"
+        self.assertIn("upbit_ingest_silence_seconds > 10", rules["ingest-silence"])
+        self.assertNotIn("> 60", rules["ingest-silence"])
+        gap = rules["ingest-reconnect"]
+        self.assertIn("increase(upbit_ingest_gap_events_total[3m]) > 0", gap)
+        self.assertIn("group_left(at, gap_s, reason, side, backfilled, failed)", gap)
+        self.assertIn("upbit_ingest_last_gap_info", gap)
+        lag = rules["ingest-lag"]
+        self.assertIn('upbit_ingest_lag_ms{quantile="p99"} > 3000', lag)
+        self.assertIn('min_over_time(upbit_ingest_lag_ms{quantile="p99"}[2m]) > 1000', lag)
+        for u in ("ingest-silence", "ingest-reconnect", "ingest-lag"):
+            # 작업 표시나 끊김 기록이 없어도 경보가 사라지지 않게 원래 식을 "or"로 남긴다
+            self.assertIn(work, rules[u], u)
+            self.assertIn(" or on(type) ", rules[u], u)
 
 
 if __name__ == "__main__":
