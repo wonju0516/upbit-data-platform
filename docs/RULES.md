@@ -153,5 +153,6 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 - 원격 PC에서 긴 PowerShell은 스크립트 파일로 실행합니다. 공백이 있는 경로는 인자 하나의 문자열 안에서 따옴표로 감쌉니다.
 - 원격 PC의 push는 저장소 전용 deploy key로 합니다. 계정 전체 로그인을 원격 PC에 두지 않습니다.
 - 운영 PC에서 조사·부하·시험 스크립트나 `verify.sh`를 돌릴 때는 시작 전에 `python3 tools/work_mark.py start "누가: 무엇"`, 끝나면 `stop`을 합니다. 그동안 울린 경보에 "그때 작업"이 붙어 끊김·지연이 작업 때문인지 가릴 수 있습니다(09 경보 운영 규칙, M49).
+- Spark 검사(bronze·silver·gold·contract)는 `python3 tools/run_checks.py`로 운영 PC에서 돌립니다. 메모리 감시와 작업 표시를 함께 하고 결과를 JSON으로 남깁니다(09 M57).
 - 원격 PC에 명령을 보낼 때 작은따옴표가 든 명령을 `ssh ... "wsl ... -e bash -c '...'"`로 넘기지 않습니다. Windows cmd를 거치며 깨져 실행되지 않습니다. `wsl ... -e bash -s`에 표준 입력(heredoc)으로 넘깁니다. 감시처럼 오래 도는 것은 ssh 세션을 열어 둔 채 돌립니다(WSL은 세션이 끝나면 `nohup`으로 띄운 것도 끝냄). (2026-12-02 두 번 잘못함, 09 M55)
 - 조사 스크립트는 운영 컨테이너 안에서 돌리지 않고 WSL venv에서 돌립니다(Kafka는 `localhost:29092,39092,49092`). Kafka를 시각 범위로 읽을 때 끝은 지난 시각이거나 실행 시점의 끝 오프셋이어야 합니다. 끝이 미래면 실시간 데이터를 끝없이 읽습니다(2026-12-02에 두 번 잘못함, 09 M45·M48).
