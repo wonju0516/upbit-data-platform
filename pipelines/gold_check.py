@@ -13,6 +13,30 @@ from datetime import date
 
 import gold_stream as gs
 import silver_stream as ss
+from silver_check import pinned
+
+
+def date_scope(first: date, last: date) -> str:
+    """기존 Gold 검사 그대로 UTC event_date의 양 끝 날짜를 포함한다."""
+    return f"event_date BETWEEN DATE'{first}' AND DATE'{last}'"
+
+
+def by_day(df, *aggs):
+    return {r[0]: tuple(r[1:]) for r in df.groupBy("event_date").agg(*aggs).collect()}
+
+
+def count_totals(trades, books, candles, orderbooks):
+    """기존 Gold 검사의 건수·수량·대금 계산을 검사와 저장 배치가 공유한다."""
+    from pyspark.sql import functions as F
+
+    n, v, w = F.count("*"), F.sum("volume"), F.sum("notional")
+    return {
+        "fact_candle_1m": (
+            by_day(trades, n, v, w),
+            by_day(candles.where("trade_count > 0"), F.sum("trade_count"), v, w),
+        ),
+        "fact_orderbook_1m": (by_day(books, n), by_day(orderbooks, F.sum("snapshot_count"))),
+    }
 
 
 def main() -> int:
@@ -33,7 +57,7 @@ def main() -> int:
     spark = SparkSession.builder.appName("upbit-gold-check").getOrCreate()
     dic = ss.read_dictionary(a.contracts)
     gs.SOURCE[a.lake] = a.source or a.lake
-    days = f"event_date BETWEEN DATE'{a.first}' AND DATE'{a.last}'"
+    days = date_scope(a.first, a.last)
     fails = 0
 
     def say(ok: bool, *msg) -> None:
@@ -41,17 +65,15 @@ def main() -> int:
         fails += not ok
         print("PASS" if ok else "FAIL", *msg, flush=True)
 
-    def pinned(path: str):
-        v = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
-        return spark.read.format("delta").option("versionAsOf", v).load(path)
+    versions: dict = {}
 
-    def by_day(df, *aggs):
-        return {r[0]: tuple(r[1:]) for r in df.groupBy("event_date").agg(*aggs).collect()}
+    def read(path):
+        return pinned(spark, path, versions)
 
     def silver(t: str):
-        return pinned(f"{gs.SOURCE[a.lake]}/delta/silver/{t}").where(days)
+        return read(f"{gs.SOURCE[a.lake]}/delta/silver/{t}").where(days)
 
-    g = {t: pinned(gs.gold_path(a.lake, t)) for t in [*gs.DIMS, *gs.FACTS]}
+    g = {t: read(gs.gold_path(a.lake, t)) for t in [*gs.DIMS, *gs.FACTS]}
     cd, ob = g["fact_candle_1m"].where(days), g["fact_orderbook_1m"].where(days)
 
     def made(df, fact):
@@ -61,14 +83,14 @@ def main() -> int:
         top = fact.agg(F.max("minute_start")).first()[0]
         return df.where(F.col("event_at") < F.lit(top) + F.expr("INTERVAL 1 MINUTE"))
 
-    n, v, w = F.count("*"), F.sum("volume"), F.sum("notional")
-    want = by_day(made(silver("silver_trade"), cd), n, v, w)
-    got = by_day(cd.where("trade_count > 0"), F.sum("trade_count"), v, w)
+    totals = count_totals(
+        made(silver("silver_trade"), cd), made(silver("silver_orderbook"), ob), cd, ob
+    )
+    want, got = totals["fact_candle_1m"]
     say(want == got, "체결 건수·수량·대금", {str(k): x[0] for k, x in sorted(want.items())})
     if want != got:
         print("  캔들 쪽", {str(k): x for k, x in sorted(got.items())})
-    want = by_day(made(silver("silver_orderbook"), ob), n)
-    got = by_day(ob, F.sum("snapshot_count"))
+    want, got = totals["fact_orderbook_1m"]
     say(want == got, "호가 건수", {str(k): x[0] for k, x in sorted(want.items())})
 
     for t in g:
@@ -126,7 +148,7 @@ def main() -> int:
         for t, df in (("fact_candle_1m", cd), ("fact_orderbook_1m", ob)):
             names = sorted(c for c in gs.cols(dic, t) if c not in gs.META)
             h = F.sum(F.xxhash64(*names).cast("decimal(38,0)"))
-            for k, x in sorted(by_day(df, n, h).items()):
+            for k, x in sorted(by_day(df, F.count("*"), h).items()):
                 print("  지문", t, k, *x)
     print("Gold 검사:", "FAIL" if fails else "PASS")
     return 1 if fails else 0

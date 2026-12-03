@@ -1,4 +1,4 @@
-"""운영 PC에서 Spark 검사(Bronze·Silver·Gold·데이터 사전)를 메모리 감시·작업 표시와 함께 돌린다.
+"""운영 PC에서 Spark 검사와 건수 대사 저장 배치를 메모리 감시·작업 표시와 함께 돌린다.
 
 WSL 저장소 폴더에서 실행한다. 표준 라이브러리만 쓴다.
 
@@ -47,6 +47,15 @@ OK, FAILED, LIMIT, GUARD_DIED = 0, 1, 2, 3
 
 def job_args(job: str, a) -> list[str]:
     """검사 이름 → 파이프라인 파일과 인자."""
+    if job == "recon":
+        return [
+            "/app/pipelines/recon_row_count.py",
+            f"--lake={LAKE}",
+            "--contracts=/contracts",
+            f"--date={a.date}",
+        ]
+    if job == "recon-cases":
+        return ["/tests/scenarios/recon_row_count_cases.py", "--contracts=/contracts"]
     if job == "bronze":
         return ["/app/pipelines/bronze_check.py", f"--lake={LAKE}"]
     if job == "silver":
@@ -79,11 +88,13 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
     def vol(sub: str, dst: str) -> str:
         return f"{win_root}\\{sub}:{dst}:ro"
 
+    # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
+    user = "spark" if job and "recon_row_count" in job[0] else "0"
     return [
         DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", "2g",
-        "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", "0",
+        "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
         "-v", vol("docker\\hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
-        "-v", vol("contracts", "/contracts"),
+        "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
         "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *SPARK, *job,
     ]  # fmt: skip
 
@@ -141,8 +152,16 @@ def run_job(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("jobs", nargs="+", choices=["bronze", "silver", "gold", "contract"])
-    ap.add_argument("--date", required=True, help="한국 날짜. silver·contract는 끝난 날만")
+    ap.add_argument(
+        "jobs", nargs="+", choices=["bronze", "silver", "gold", "contract", "recon", "recon-cases"]
+    )
+    ap.add_argument(
+        "--date",
+        required=True,
+        help=(
+            "대상 날짜. Silver·contract는 KST 수신일, Gold는 UTC 이벤트일. recon은 단계별 범위 사용"
+        ),
+    )
     ap.add_argument("--partial", action="store_true", help="gold: 아직 만드는 날")
     ap.add_argument(
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"
@@ -161,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     win_root = subprocess.run(
         ["wslpath", "-w", str(Path.cwd())], capture_output=True, text=True, check=True
     ).stdout.strip()
-    work_mark.start(work_mark.DEFAULT, f"Claude: 검사 {' '.join(a.jobs)} ({a.date})")
+    work_mark.start(work_mark.DEFAULT, f"Codex: 검사 {' '.join(a.jobs)} ({a.date})")
     guard = subprocess.Popen(
         [sys.executable, "tools/mem_guard.py", "--stop", NAME, "--out", f"{out}.guard.tsv"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

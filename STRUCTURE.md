@@ -73,3 +73,10 @@ upbit-data-platform/
 | 설계 문서 | `docs/<두 자리 번호>_<이름>.md` | `docs/09_결정현황.md` |
 | 하드웨어 기록 | `env/hw-YYYYMMDD.md` | `env/hw-20261125.md` |
 | 테이블 | `<계층>_<대상>` (04 문서 0절) | `silver_trade`, `fact_candle_1m` |
+
+## 건수 대사 저장
+
+- `pipelines/recon_row_count.py`: 기존 Silver·Gold 검사 집계를 재사용하는 독립 Delta 저장 배치(G-010·011·012). 입력 범위·집계는 `silver_check.py`·`gold_check.py`의 공용 함수.
+- `tests/unit/test_recon_row_count.py`: 0건·불일치·날짜·재실행 정책 단위 시험.
+- `tests/scenarios/recon_row_count_cases.py`: 임시 Delta 폴더에서 날짜 경계·당일 덮어쓰기·다른 날 보존·입력 버전 고정·읽기 실패 시험.
+- `tools/run_checks.py --date <날짜> recon-cases` / `recon`: 기존 감시·작업 표시로 시험 및 저장 배치 실행. 두 배치는 이미지의 기존 `spark` 사용자로 실행하며 HDFS 권한은 바꾸지 않음.

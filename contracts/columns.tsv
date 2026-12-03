@@ -231,12 +231,12 @@ gold	dim_time_minute	규칙	1	minute_sk	INT	N	K	KST_분	G-006	분 키(0~1439)
 gold	dim_time_minute	규칙	2	hour_kst	INT	N	-	minute_sk	G-006	시
 gold	dim_time_minute	규칙	3	minute_of_hour	INT	N	-	minute_sk	G-006	분
 gold	dim_time_minute	규칙	4	time_bucket	STRING	N	-	minute_sk	G-006	새벽 0~5시 / 오전 6~11시 / 오후 12~17시 / 저녁 18~23시
-gold	recon_row_count	규칙	1	step	STRING	N	K	(단계_이름)	G-010	어느 단계의 개수인가
+gold	recon_row_count	규칙	1	step	STRING	N	K	bronze_to_silver / silver_to_gold	G-010	어느 단계의 개수인가
 gold	recon_row_count	규칙	2	table_name	STRING	N	K	(표_이름)	G-010	대상 표
-gold	recon_row_count	규칙	3	bucket	STRING	N	K	(구분)	G-010	들어온 것 / 남은 것 / 빠진 사유
+gold	recon_row_count	규칙	3	bucket	STRING	N	K	단계별_구분(G-011)	G-010	bronze_to_silver: bronze/silver/duplicate/quarantine/excluded; silver_to_gold: silver/gold
 gold	recon_row_count	규칙	4	row_count	BIGINT	N	-	count(*) / sum(trade_count) / sum(snapshot_count)	G-010	대상 범위의 건수(체결·호가 Gold는 원천 건수 합, 0건도 저장)
 gold	recon_row_count	규칙	5	is_balanced	BOOLEAN	N	-	G-010·G-012_건수_대사	G-012	개수가 맞는가(G-010의 계층별 개수·G-012의 호가 건수 대사)
-gold	recon_row_count	규칙	6	recon_date	DATE	N	K	Bronze.ingest_date(KST)	G-011	대상 KST 수신일(재실행 시 이 날 행만 덮어씀)
+gold	recon_row_count	규칙	6	recon_date	DATE	N	K	대사_요청_날짜(G-011_단계별_범위)	G-011	Bronze→Silver KST 수신일 / Silver→Gold 기존 Gold 검사 UTC 이벤트일; 재실행 시 이 날 행만 덮어씀
 gold	recon_row_count	규칙	7	run_at	TIMESTAMP	N	-	대사_실행_시각(UTC)	G-011	대사 실행 메타데이터(M-019 예외)
 ai_ready	feat_market_1m	초안	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
 ai_ready	feat_market_1m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분

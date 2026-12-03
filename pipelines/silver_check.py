@@ -19,6 +19,60 @@ import silver_stream as ss
 import silver_transform as st
 
 
+def pinned(spark, path: str, versions: dict | None = None):
+    """경로마다 실행 중 한 버전을 유지한다. 검사와 대사 배치가 같이 쓴다."""
+    if versions is None:
+        versions = {}
+    if path not in versions:
+        versions[path] = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
+    return spark.read.format("delta").option("versionAsOf", versions[path]).load(path)
+
+
+def count_scope(spark, lake: str, t: str, day=None, source: str = "", versions=None):
+    """기존 Silver 검사의 처리 오프셋·KST 수신일 범위와 건수. 재계산하지 않는다."""
+    if versions is None:
+        versions = {}
+
+    def load(name):
+        return pinned(spark, f"{lake}/delta/silver/{name}", versions)
+
+    from pyspark.sql import functions as F
+
+    bronze, _ = st.TRANSFORMS[t]
+    parts = {"silver": load(t)}
+    for s in ss.SIDE:
+        parts[s[7:]] = load(s).where(F.col("source_table") == bronze)
+
+    def positions(ps):
+        out = None
+        for v in ps.values():
+            p = v.select(*st.TRACE)
+            out = p if out is None else out.unionByName(p)
+        return out
+
+    pos = positions(parts)
+    end = pos.groupBy("src_partition").agg(F.max("src_offset").alias("end"))
+    b = (
+        pinned(spark, f"{source or lake}/delta/bronze/{bronze}", versions)
+        .join(F.broadcast(end), F.col("kafka_partition") == F.col("src_partition"))
+        .where("kafka_offset <= end")
+        .drop("src_partition", "end")
+    )
+    if day:
+        b = b.where(F.col("ingest_date") == F.lit(day.isoformat()).cast("date"))
+        here = b.select(
+            F.col("kafka_topic").alias("src_topic"),
+            F.col("kafka_partition").alias("src_partition"),
+            F.col("kafka_offset").alias("src_offset"),
+        )
+        parts = {k: v.join(here, st.TRACE, "left_semi") for k, v in parts.items()}
+        pos = positions(parts)
+    n = {k: v.count() for k, v in parts.items()}
+    n_b = b.count()
+    n_u = pos.distinct().count()
+    return b, parts, pos, n, n_b, n_u
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lake", required=True)
@@ -51,13 +105,7 @@ def main() -> int:
         fails += not ok
         print("PASS" if ok else "FAIL", *msg, flush=True)
 
-    def pinned(path: str):
-        # 검사 도중 새 배치가 들어와도 세는 대상이 바뀌지 않게 버전을 고정한다
-        v = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
-        return spark.read.format("delta").option("versionAsOf", v).load(path)
-
-    def load(name: str):
-        return pinned(f"{a.lake}/delta/silver/{name}")
+    versions: dict = {}
 
     def total(df):
         return tuple(df.agg(F.count("*"), F.sum(F.col("h").cast("decimal(38,0)"))).first())
@@ -67,37 +115,7 @@ def main() -> int:
 
     for t in a.tables.split(","):
         bronze, fn = st.TRANSFORMS[t]
-        parts = {"silver": load(t)}
-        for s in ss.SIDE:
-            parts[s[7:]] = load(s).where(F.col("source_table") == bronze)
-
-        def positions(ps):
-            out = None
-            for v in ps.values():
-                p = v.select(*st.TRACE)
-                out = p if out is None else out.unionByName(p)
-            return out
-
-        pos = positions(parts)
-        end = pos.groupBy("src_partition").agg(F.max("src_offset").alias("end"))
-        b = (
-            pinned(f"{a.source or a.lake}/delta/bronze/{bronze}")
-            .join(F.broadcast(end), F.col("kafka_partition") == F.col("src_partition"))
-            .where("kafka_offset <= end")
-            .drop("src_partition", "end")
-        )
-        if day:
-            b = b.where(F.col("ingest_date") == F.lit(day.isoformat()).cast("date"))
-            here = b.select(
-                F.col("kafka_topic").alias("src_topic"),
-                F.col("kafka_partition").alias("src_partition"),
-                F.col("kafka_offset").alias("src_offset"),
-            )
-            parts = {k: v.join(here, st.TRACE, "left_semi") for k, v in parts.items()}
-            pos = positions(parts)
-        n = {k: v.count() for k, v in parts.items()}
-        n_b = b.count()
-        n_u = pos.distinct().count()
+        b, parts, pos, n, n_b, n_u = count_scope(spark, a.lake, t, day, a.source, versions)
         say(sum(n.values()) == n_b, t, f"건수 대사: Bronze {n_b} = {n}")
         say(n_u == n_b, t, f"위치 겹침·빠짐: 서로 다른 위치 {n_u}")
         keys = st.KEYS[t]

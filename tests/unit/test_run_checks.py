@@ -27,6 +27,20 @@ class RunChecksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rc.job_args("nope", a)
 
+    def test_recon_jobs_use_existing_guarded_runner(self):
+        a = SimpleNamespace(date="2026-12-02", partial=False)
+        self.assertEqual(rc.job_args("recon", a)[-1], "--date=2026-12-02")
+        self.assertEqual(rc.job_args("recon", a)[0], "/app/pipelines/recon_row_count.py")
+        self.assertEqual(
+            rc.job_args("recon-cases", a)[0], "/tests/scenarios/recon_row_count_cases.py"
+        )
+        self.assertIn("C:\\repo\\tests:/tests:ro", rc.docker_cmd("C:\\repo", []))
+        for job in ("recon", "recon-cases"):
+            cmd = rc.docker_cmd("C:\\repo", rc.job_args(job, a))
+            self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
+        cmd = rc.docker_cmd("C:\\repo", rc.job_args("gold", a))
+        self.assertEqual(cmd[cmd.index("-u") + 1], "0")
+
     def test_summarize(self):
         s = rc.summarize(
             ["PASS a", "FAIL b", "SKIP c", "PASSED?", "Traceback (most recent call last):"]
