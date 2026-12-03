@@ -17,7 +17,7 @@ gold	fact_orderbook_1m	규칙	마켓 × 1분
 gold	dim_market	규칙	마켓 × 상태 유효 기간
 gold	dim_date	규칙	날짜(KST)
 gold	dim_time_minute	규칙	하루 중 분(KST)
-gold	recon_row_count	규칙	단계 × 표 × 구분
+gold	recon_row_count	규칙	KST 수신일 × 단계 × 표 × 구분
 ai_ready	feat_market_1m	초안	마켓 × 1분
 ai_ready	label_vol_5m	초안	마켓 × 1분
 ai_ready	train_dataset	초안	마켓 × 1분
