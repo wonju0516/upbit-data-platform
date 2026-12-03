@@ -108,6 +108,7 @@
 
 ## 최근 변경
 
+- 2026-12-03 · Codex(구현)·Claude(검토) · Airflow 일일 배치 1단계(설치 없음): `dags/daily_checks.py`(compact → silver → gold → recon_row_count → recon_candles → contract, 앞 단계 성공 때만, 한 날짜씩), 실행기에 compact·recon_candles·공용 잠금·최대 커밋률·`--stop-on-fail`(기본 동작 유지), recon_candles 불일치를 06 기준대로 실패 종료. 노트북 Airflow·KST 10:30·local[2]·Discord 일반 채널 확정(사용자). 14시 미완료 경보·SSH 명령 제한은 설계만. verify 167개(실제 Airflow 로딩 1개 SKIP). 다음: 노트북 설치(승인됨), 예비 수집기
 - 2026-12-03 · Codex(구현)·Claude(검토·기록) · `recon_row_count` 저장 배치: 12-02 29행 모두 균형, Gold 건수가 gold_check와 같음 · 09 M59. 실패 2번(HDFS 권한, 메모리 조회 일시 실패)을 원인과 함께 원장에. **잘못한 것**: 원장 세 행을 한 번에 더한 뒤 첫 record 커밋에 모두 들어감 → 나머지 두 Run-Id는 빈 record 커밋으로 계보를 이음
 - 2026-12-03 · Codex(문서)·Claude(검토) · recon 대사 기준 확정(사용자): `recon_row_count`에 `recon_date`(KST 수신일)·`run_at`, 같은 날 재실행은 덮어씀·0건도 저장(G-011), 호가 건수 = `snapshot_count` 합(G-012), 공식 캔들 정확도는 양쪽 다 있는 분만 분모·공백으로 빠진 분은 완전성으로 따로(지금 `recon_candles.py`와 같음). 구현은 아직. Claude 검토에서 정확도 분모에 공백 분을 넣은 것과 `snapshot_count` 규칙 번호를 바꾼 것을 되돌림. 같은 날 10:49~10:59 PC 끊김 11번(침묵 15~16초, 판정 UNKNOWN, 체결 1,117건 보충)을 다른 네트워크의 노트북 감시기도 ±1분 안에 겪음 → 업비트 쪽으로 봄(노트북 감시기의 첫 실제 확인) · 09 M58, `notes/04_incident_20261203.md`. 처음 보고의 9번은 눈으로 센 값이라 정정
 - 2026-12-03 · Claude · STATE 다음 할 일에서 끝난 항목(하루 판정·12-01 검사·임시 기록기·Gold 칸 비교)을 지움. Codex가 "Gold를 contract_check가 검사하게"를 맡았다가 12-01 로그에서 이미 PASS인 것을 찾음. **잘못한 것**: 지난 커밋들에서 최근 변경만 쓰고 다음 할 일을 고치지 않음(RULES 1절)

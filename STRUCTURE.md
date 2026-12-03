@@ -80,3 +80,9 @@ upbit-data-platform/
 - `tests/unit/test_recon_row_count.py`: 0건·불일치·날짜·재실행 정책 단위 시험.
 - `tests/scenarios/recon_row_count_cases.py`: 임시 Delta 폴더에서 날짜 경계·당일 덮어쓰기·다른 날 보존·입력 버전 고정·읽기 실패 시험.
 - `tools/run_checks.py --date <날짜> recon-cases` / `recon`: 기존 감시·작업 표시로 시험 및 저장 배치 실행. 두 배치는 이미지의 기존 `spark` 사용자로 실행하며 HDFS 권한은 바꾸지 않음.
+
+## Airflow 일일 배치 (코드 준비·미배포)
+
+- `dags/daily_checks.py`: 노트북 DAG와 Airflow 없이 읽는 순서·의존·날짜·명령 함수. 계산은 PC 실행기.
+- `tests/unit/test_daily_checks.py`: 위 순수 함수와 실패 입력 시험. 실제 Airflow 로딩은 의존성이 없으면 SKIP.
+- `tools/run_checks.py`: compact·공식 캔들 포함 공용 잠금·메모리 감시·선택적 실패 중단, JSON 최대 커밋률.

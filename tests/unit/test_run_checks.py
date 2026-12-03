@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -88,6 +89,23 @@ class RunChecksTest(unittest.TestCase):
         run.assert_called_once()
         self.assertIn("stop", run.call_args[0][0])
 
+    def test_output_error_stops_owned_container_before_releasing_lock(self):
+        guard = mock.Mock()
+        guard.poll.return_value = None
+        job = mock.Mock(stdout=iter(["PASS x\n"]))
+        job.poll.return_value = 0
+        job.wait.return_value = 143
+        log = mock.Mock()
+        log.write.side_effect = OSError("disk full")
+        with (
+            mock.patch.object(rc.subprocess, "Popen", return_value=job),
+            mock.patch.object(rc.subprocess, "run") as run,
+        ):
+            with self.assertRaises(OSError):
+                rc.run_job(["docker.exe"], log, guard)
+        run.assert_called_once()
+        job.wait.assert_called_once()
+
     def test_guard_dead_at_start_is_written_as_failure(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "r"
@@ -139,6 +157,117 @@ class RunChecksTest(unittest.TestCase):
     def test_refuses_to_start_over_memory_limit(self):
         with mock.patch.object(rc.mem_guard, "read_now", return_value=(91, 9000)):
             self.assertEqual(rc.main(["gold", "--date", "2026-12-01"]), rc.LIMIT)
+
+
+class BatchSafetyTest(unittest.TestCase):
+    def test_new_job_ranges_and_permissions(self):
+        a = SimpleNamespace(date="2026-12-02", partial=False)
+        c = rc.job_args("compact", a)
+        self.assertIn("--before=2026-12-03", c)
+        self.assertIn("--verify", c)
+        compact_cmd = rc.docker_cmd("C:\\repo", c)
+        self.assertEqual(compact_cmd[compact_cmd.index("--memory") + 1], "2.5g")
+        self.assertIn("--driver-memory=1.5g", compact_cmd)
+        cmd = rc.docker_cmd("C:\\repo", c)
+        self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
+        c = rc.job_args("recon_candles", a)
+        self.assertIn("--out=/recon", c)
+        self.assertIn("C:\\repo\\data\\recon:/recon:rw", rc.docker_cmd("C:\\repo", c))
+
+    def test_compact_waits_for_existing_utc_one_hour_cutoff(self):
+        now = datetime(2026, 12, 3, 0, 59, tzinfo=timezone.utc)
+        with self.assertRaises(ValueError):
+            rc.finished_before("2026-12-02", now)
+        now = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)
+        self.assertEqual(str(rc.finished_before("2026-12-02", now)), "2026-12-03")
+
+    def test_lock_conflict_does_not_touch_other_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "lock"
+            with rc.batch_lock(path):
+                with self.assertRaises(rc.BatchBusy), rc.batch_lock(path):
+                    self.fail("잠금 중복 획득")
+                with (
+                    mock.patch.object(rc, "LOCK", path),
+                    mock.patch.object(rc, "main_locked") as run,
+                ):
+                    self.assertEqual(rc.main(["gold", "--date", "2026-12-02"]), rc.BUSY)
+                    run.assert_not_called()
+            with rc.batch_lock(path):
+                pass
+            self.assertTrue(path.exists())
+
+    def test_lock_released_after_exception(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "lock"
+            with self.assertRaises(RuntimeError), rc.batch_lock(path):
+                raise RuntimeError("실패")
+            with rc.batch_lock(path):
+                pass
+
+    def test_peak_ignores_unreadable_not_zero_or_stale(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "g"
+            self.assertEqual(rc.peak_commit(path, 84), 84)
+            path.write_text("t\t85\t9000\nt\t못읽음\t못읽음\nt\t87\t8000\n")
+            self.assertEqual(rc.peak_commit(path, 84), 87)
+            path.write_text("old\t99\t8000\n")
+            start = path.stat().st_size
+            with path.open("a") as stream:
+                stream.write("new\t85\t8000\n")
+            self.assertEqual(rc.peak_commit(path, 84, start), 85)
+            self.assertIn("old\t99", path.read_text())
+
+    def run_with_failure(self, stop=False, spawn_error=False):
+        with tempfile.TemporaryDirectory() as d:
+            out, mark = Path(d) / "result", Path(d) / "work"
+            guard = mock.Mock()
+            guard.poll.return_value = None
+
+            def job(*args):
+                Path(f"{out}.guard.tsv").write_text("t\t87\t8000\n")
+                return 1, ["FAIL data"], True
+
+            with (
+                mock.patch.object(rc, "LOCK", Path(d) / "lock"),
+                mock.patch.object(rc.mem_guard, "read_now", return_value=(84, 9000)),
+                mock.patch.object(rc.work_mark, "DEFAULT", mark),
+                mock.patch.object(
+                    rc.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, "C:\\r\n", ""),
+                ),
+                mock.patch.object(
+                    rc.subprocess,
+                    "Popen",
+                    return_value=guard,
+                    side_effect=OSError("spawn") if spawn_error else None,
+                ),
+                mock.patch.object(rc.time, "sleep"),
+                mock.patch.object(rc, "run_job", side_effect=job) as run,
+            ):
+                args = ["silver", "gold", "--date", "2026-12-02", "--out", str(out)]
+                if stop:
+                    args += ["--stop-on-fail"]
+                if spawn_error:
+                    with self.assertRaises(OSError):
+                        rc.main(args)
+                else:
+                    self.assertEqual(rc.main(args), rc.FAILED)
+            saved = json.loads(Path(f"{out}.json").read_text())
+            self.assertFalse(mark.exists())
+            self.assertEqual(saved["code"], rc.FAILED)
+            self.assertEqual(saved["max_commit_pct"], 84 if spawn_error else 87)
+            return run.call_count
+
+    def test_manual_default_continues_after_failure(self):
+        self.assertEqual(self.run_with_failure(), 2)
+
+    def test_stop_option_skips_later_jobs(self):
+        self.assertEqual(self.run_with_failure(stop=True), 1)
+
+    def test_guard_spawn_failure_cleans_marker_and_records_failure(self):
+        self.assertEqual(self.run_with_failure(spawn_error=True), 0)
 
 
 if __name__ == "__main__":

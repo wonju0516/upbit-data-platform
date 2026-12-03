@@ -13,19 +13,23 @@ WSL 저장소 폴더에서 실행한다. 표준 라이브러리만 쓴다.
 - 검사 하나를 돌리는 동안 감시가 죽으면 검사 컨테이너를 멈추고 실패로 끝낸다
   (출력이 없어도 1초마다 봄)
 - 작업 표시(tools/work_mark.py)는 무슨 일이 있어도 끈다
-0 = 모두 통과, 1 = 검사 FAIL 또는 실행 오류, 2 = 시작 전 메모리 기준, 3 = 감시가 죽음.
+0 = 통과, 1 = 검사 FAIL/오류, 2 = 시작 전 메모리 기준, 3 = 감시 종료, 4 = 잠금 사용 중.
+기본은 검사 실패 후 계속하며 --stop-on-fail만 다음 검사를 생략한다.
 결과 JSON의 code는 종료 코드와 같다(중간에 오류가 나면 1).
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import re
 import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,11 +46,73 @@ SPARK = [
     "--conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog",
     "--conf=spark.sql.session.timeZone=Asia/Seoul",
 ]
-OK, FAILED, LIMIT, GUARD_DIED = 0, 1, 2, 3
+OK, FAILED, LIMIT, GUARD_DIED, BUSY = 0, 1, 2, 3, 4
+LOCK = Path(__file__).resolve().parents[1] / "data/ops/run_checks.lock"
+
+
+class BatchBusy(Exception):
+    pass
+
+
+@contextmanager
+def batch_lock(path=None):
+    """같은 PC의 모든 실행이 공유한다. 파일을 지우지 않아 inode 경쟁을 막는다."""
+    path = LOCK if path is None else Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise BatchBusy("다른 배치 실행 중") from e
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def peak_commit(path: Path, initial: int, start_at: int = 0):
+    """이번 감시 파일의 정상 표본과 시작값만 사용한다. 조회 실패는 0으로 바꾸지 않는다."""
+    values = [initial]
+    if path.exists():
+        with path.open("rb") as stream:
+            stream.seek(start_at)
+            lines = stream.read().decode("utf-8").splitlines()
+        for line in lines:
+            fields = line.split("\t")
+            if len(fields) >= 2:
+                try:
+                    values.append(mem_guard.parse_commit_pct(fields[1]))
+                except ValueError:
+                    pass
+    return max(values)
+
+
+def finished_before(day: str, now: datetime) -> date:
+    """compact의 기존 UTC 1시간 유예를 미래/부분 날짜 요청에도 적용한다."""
+    before = date.fromisoformat(day) + timedelta(days=1)
+    if before > (now.astimezone(timezone.utc) - timedelta(hours=1)).date():
+        raise ValueError("UTC 날짜 종료 뒤 1시간이 지나지 않았습니다")
+    return before
 
 
 def job_args(job: str, a) -> list[str]:
     """검사 이름 → 파이프라인 파일과 인자."""
+    if job == "compact":
+        before = date.fromisoformat(a.date) + timedelta(days=1)
+        return [
+            "/app/pipelines/compact.py",
+            f"--lake={LAKE}",
+            "--contracts=/contracts",
+            f"--before={before}",
+            "--verify",
+        ]
+    if job == "recon_candles":
+        return [
+            "/app/pipelines/recon_candles.py",
+            f"--lake={LAKE}",
+            f"--date={a.date}",
+            "--out=/recon",
+        ]
     if job == "recon":
         return [
             "/app/pipelines/recon_row_count.py",
@@ -89,13 +155,18 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
         return f"{win_root}\\{sub}:{dst}:ro"
 
     # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
-    user = "spark" if job and "recon_row_count" in job[0] else "0"
+    user = "spark" if job and any(x in job[0] for x in ("recon_row_count", "compact")) else "0"
+    compact = bool(job and job[0].endswith("/compact.py"))
+    # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
+    memory = "2.5g" if compact else "2g"
+    spark = ["--driver-memory=1.5g" if compact and x == "--driver-memory=1g" else x for x in SPARK]
     return [
-        DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", "2g",
+        DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", memory,
         "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
         "-v", vol("docker\\hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
         "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
-        "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *SPARK, *job,
+        "-v", f"{win_root}\\data\\recon:/recon:rw",
+        "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *spark, *job,
     ]  # fmt: skip
 
 
@@ -137,23 +208,41 @@ def run_job(
 
     t = threading.Thread(target=watch, daemon=True)
     t.start()
-    for line in p.stdout:
-        log.write(line)
-        lines.append(line.rstrip("\n"))
-        if re.match(r"^(PASS|FAIL|SKIP|범위|[A-Z][a-z]+ 검사)", line):
-            print(line.rstrip("\n")[:240], flush=True)
-        if guard.poll() is not None:
-            stop()
-            break
-    rc = p.wait()
-    t.join(timeout=every + 1)
+    try:
+        for line in p.stdout:
+            log.write(line)
+            lines.append(line.rstrip("\n"))
+            if re.match(r"^(PASS|FAIL|SKIP|범위|[A-Z][a-z]+ 검사)", line):
+                print(line.rstrip("\n")[:240], flush=True)
+            if guard.poll() is not None:
+                stop()
+                break
+        rc = p.wait()
+    except BaseException:
+        # 출력 읽기·기록 실패/취소 때도 소유한 배치를 정리한 뒤 공용 잠금을 해제한다.
+        stop()
+        p.wait()
+        raise
+    finally:
+        t.join(timeout=every + 1)
     return rc, lines, not stopped.is_set() and guard.poll() is None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main_locked(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
-        "jobs", nargs="+", choices=["bronze", "silver", "gold", "contract", "recon", "recon-cases"]
+        "jobs",
+        nargs="+",
+        choices=[
+            "bronze",
+            "silver",
+            "gold",
+            "contract",
+            "recon",
+            "recon-cases",
+            "compact",
+            "recon_candles",
+        ],
     )
     ap.add_argument(
         "--date",
@@ -166,7 +255,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"
     )
+    ap.add_argument("--stop-on-fail", action="store_true", help="첫 실패 뒤 다음 검사를 생략")
     a = ap.parse_args(argv)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+    from check_scope import finished_day, today_kst
+
+    try:
+        if any(job in ("compact", "recon_candles") for job in a.jobs):
+            finished_day(a.date, today_kst())
+            finished_before(a.date, datetime.now(timezone.utc))
+    except ValueError as e:
+        print("범위 오류:", e, file=sys.stderr)
+        return FAILED
     try:
         commit, avail = mem_guard.read_now()
     except (OSError, ValueError, subprocess.SubprocessError) as e:
@@ -177,17 +277,24 @@ def main(argv: list[str] | None = None) -> int:
         return LIMIT
     out = Path(a.out or f"data/probes/checks_{a.date}_{time.strftime('%H%M%S')}")
     out.parent.mkdir(parents=True, exist_ok=True)
+    Path("data/recon").mkdir(parents=True, exist_ok=True)
+    guard_path = Path(f"{out}.guard.tsv")
+    # 과거 기록을 지우지 않고 이번 실행에서 추가한 표본만 최대값에 반영한다.
+    guard_start = guard_path.stat().st_size if guard_path.exists() else 0
     win_root = subprocess.run(
         ["wslpath", "-w", str(Path.cwd())], capture_output=True, text=True, check=True
     ).stdout.strip()
     work_mark.start(work_mark.DEFAULT, f"Codex: 검사 {' '.join(a.jobs)} ({a.date})")
-    guard = subprocess.Popen(
-        [sys.executable, "tools/mem_guard.py", "--stop", NAME, "--out", f"{out}.guard.tsv"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )  # fmt: skip
+    guard = None
     result = {"date": a.date, "jobs": {}, "start": time.strftime("%F %T")}
     code = OK
     try:
+        guard = subprocess.Popen(
+            [sys.executable, "tools/mem_guard.py", "--stop", NAME, "--out", str(guard_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         time.sleep(2)
         if guard.poll() is not None:
             print("감시가 시작하자마자 꺼짐", file=sys.stderr)
@@ -212,13 +319,20 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 if rc != 0 or r["FAIL"] or r["errors"]:
                     code = FAILED
+                    if a.stop_on_fail:
+                        break
     except BaseException:  # 도중에 터지면 결과 파일에 0(통과)이 남지 않게 한다
         if code == OK:
             code = FAILED
         raise
     finally:
-        guard.terminate()
-        work_mark.stop(work_mark.DEFAULT)
+        try:
+            if guard is not None:
+                guard.terminate()
+                guard.wait()
+        finally:
+            work_mark.stop(work_mark.DEFAULT)
+        result["max_commit_pct"] = peak_commit(guard_path, commit, guard_start)
         result["end"] = time.strftime("%F %T")
         result["code"] = code
         Path(f"{out}.json").write_text(
@@ -226,6 +340,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     print("결과:", f"{out}.json", "code", code)
     return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        with batch_lock():
+            return main_locked(argv)
+    except BatchBusy:
+        print("다른 배치가 실행 중이므로 시작하지 않음", file=sys.stderr)
+        return BUSY
 
 
 if __name__ == "__main__":

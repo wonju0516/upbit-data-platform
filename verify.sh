@@ -18,14 +18,14 @@ step() { echo "== $1"; }
 
 step "1/5 린트 (ruff check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" check tools tests pipelines docker ingest || fail=1
+  "$RUFF" check tools tests pipelines docker ingest dags || fail=1
 else
   echo "   ruff 없음: 건너뜀 (.venv에 env/requirements.txt 설치 전). CI에서는 실행됨"
 fi
 
 step "2/5 포맷 (ruff format --check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" format --check tools tests pipelines docker ingest || fail=1
+  "$RUFF" format --check tools tests pipelines docker ingest dags || fail=1
 else
   echo "   ruff 없음: 건너뜀"
 fi

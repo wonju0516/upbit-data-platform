@@ -73,5 +73,20 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(sorted(hours), [0, 1])
 
 
+class ExitCodeTest(unittest.TestCase):
+    def test_mismatch_fails_but_gap_missing_is_separate(self):
+        for mismatches in (1, 20):
+            self.assertEqual(rc.result_code({"mismatches": mismatches}), 1)
+        self.assertEqual(rc.result_code({"mismatches": 0, "gap_missing": 1}), 0)
+
+    def test_gap_does_not_hide_existing_candle_difference(self):
+        for mine in (vol("9"), vol("6700893670.96864195")):
+            off = BASE if mine[4] == D("9") else vol("6700893670.96864132")
+            hours, bad = rc.judge({60: mine}, {60: off}, {60}, 0)
+            self.assertEqual(hours[0]["gap_missing"], 0)
+            self.assertEqual(len(bad), 1)
+            self.assertEqual(rc.result_code({"mismatches": len(bad)}), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

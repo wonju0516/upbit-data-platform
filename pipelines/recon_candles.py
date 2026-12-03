@@ -95,12 +95,17 @@ def judge(mine, off, gap_minutes, t0):
         verdict = compare(mine[t], off[t]) if t in mine else "missing"
         if verdict == "match":
             h["match"] += 1
-        elif t in gap_minutes:
+        elif verdict == "missing" and t in gap_minutes:
             h["gap_missing"] += 1
         else:
             h[verdict] += 1
             bad.append([t, verdict])
     return hours, bad
+
+
+def result_code(result):
+    """기존 OHLCV 판정의 불일치를 실행 실패로 전달한다. 공백 누락은 별도 보고한다."""
+    return 1 if result["mismatches"] else 0
 
 
 def main():
@@ -203,7 +208,10 @@ def main():
     total = {k: sum(h[k] for h in hours.values()) for k in KEYS}
     print(f"[recon] {a.date} 마켓 {result['markets']} {total}")
     print(f"[recon] 마켓×시간 {len(cells)}칸, 최소 {result['market_hour_min']}")
+    code = result_code(result)
+    print("FAIL" if code else "PASS", "공식 캔들 대사", flush=True)
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
