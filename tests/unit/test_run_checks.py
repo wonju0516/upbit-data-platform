@@ -1,6 +1,8 @@
+import json
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,6 +48,54 @@ class RunChecksTest(unittest.TestCase):
         run.assert_called_once()
         self.assertIn("stop", run.call_args[0][0])
 
+    def test_guard_death_without_output_still_stops_container(self):
+        # Spark가 아무것도 찍지 않는 동안 감시가 죽어도 기다리지 않고 멈춘다
+        stopped = threading.Event()
+        guard = mock.Mock()
+        guard.poll.return_value = 0
+
+        def silent():
+            if not stopped.wait(5):
+                raise AssertionError("출력이 없을 때 감시 종료를 못 잡음")
+            yield from ()
+
+        job = mock.Mock(stdout=silent())
+        job.poll.side_effect = lambda: 137 if stopped.is_set() else None
+        job.wait.return_value = 137
+        with (
+            mock.patch.object(rc.subprocess, "Popen", return_value=job),
+            mock.patch.object(
+                rc.subprocess, "run", side_effect=lambda *a, **k: stopped.set()
+            ) as run,
+        ):
+            code, lines, alive = rc.run_job(["docker.exe"], mock.Mock(), guard, every=0.01)
+        self.assertFalse(alive)
+        self.assertEqual((code, lines), (137, []))
+        run.assert_called_once()
+        self.assertIn("stop", run.call_args[0][0])
+
+    def test_guard_dead_at_start_is_written_as_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "r"
+            guard = mock.Mock()
+            guard.poll.return_value = 1  # 띄우자마자 꺼짐
+            with (
+                mock.patch.object(rc.mem_guard, "read_now", return_value=(80, 9000)),
+                mock.patch.object(rc.work_mark, "DEFAULT", Path(d) / "work.json"),
+                mock.patch.object(rc.subprocess, "Popen", return_value=guard),
+                mock.patch.object(
+                    rc.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, "C:\\r\n", ""),
+                ),
+                mock.patch.object(rc.time, "sleep"),
+            ):
+                self.assertEqual(
+                    rc.main(["gold", "--date", "2026-12-01", "--out", str(out)]), rc.GUARD_DIED
+                )
+            saved = json.loads(Path(f"{out}.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["code"], rc.GUARD_DIED)  # 종료 코드와 결과 파일이 같다
+
     def test_marker_cleared_and_result_written_even_on_error(self):
         with tempfile.TemporaryDirectory() as d:
             mark = Path(d) / "work.json"
@@ -67,7 +117,9 @@ class RunChecksTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     rc.main(["silver", "--date", "2026-12-01", "--out", str(out)])
             self.assertFalse(mark.exists())  # 작업 표시는 끔
-            self.assertTrue(Path(f"{out}.json").exists())  # 폴더를 만들고 결과를 남김
+            # 폴더를 만들고 결과를 남김
+            saved = json.loads(Path(f"{out}.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["code"], rc.FAILED)  # 터진 실행이 통과(0)로 남지 않는다
             guard.terminate.assert_called_once()
 
     def test_refuses_to_start_over_memory_limit(self):

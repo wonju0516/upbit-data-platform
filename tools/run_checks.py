@@ -11,8 +11,10 @@ WSL 저장소 폴더에서 실행한다. 표준 라이브러리만 쓴다.
 - 명령은 셸 문자열이 아니라 인자 목록으로 docker.exe에 넘긴다
 - 기록 폴더를 먼저 만들고, 감시(tools/mem_guard.py)는 이 프로그램의 자식으로 띄운다
 - 검사 하나를 돌리는 동안 감시가 죽으면 검사 컨테이너를 멈추고 실패로 끝낸다
+  (출력이 없어도 1초마다 봄)
 - 작업 표시(tools/work_mark.py)는 무슨 일이 있어도 끈다
 0 = 모두 통과, 1 = 검사 FAIL 또는 실행 오류, 2 = 시작 전 메모리 기준, 3 = 감시가 죽음.
+결과 JSON의 code는 종료 코드와 같다(중간에 오류가 나면 1).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -91,22 +94,49 @@ def summarize(lines: list[str]) -> dict:
     return count
 
 
-def run_job(cmd: list[str], log, guard: subprocess.Popen) -> tuple[int, list[str], bool]:
-    """검사 하나. (rc, 출력 줄, 감시가 살아 있었는지)."""
+def run_job(
+    cmd: list[str], log, guard: subprocess.Popen, every: float = 1.0
+) -> tuple[int, list[str], bool]:
+    """검사 하나. (rc, 출력 줄, 감시가 살아 있었는지).
+
+    감시는 출력과 따로 every초마다 본다. Spark가 몇 분 동안 아무것도 찍지 않아도
+    감시가 죽으면 곧바로 검사 컨테이너를 멈춘다(2026-12-03 Codex 리뷰 지적).
+    """
     lines: list[str] = []
+    stopped = threading.Event()
+    lock = threading.Lock()
+
+    def stop() -> None:  # 출력 쪽과 감시 쪽이 겹쳐도 한 번만 멈춘다
+        with lock:
+            if stopped.is_set():
+                return
+            stopped.set()
+        subprocess.run([DOCKER, "stop", "-t", "10", NAME], stdin=subprocess.DEVNULL)
+
     p = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
+
+    def watch() -> None:
+        while p.poll() is None and not stopped.is_set():
+            if guard.poll() is not None:  # 감시가 죽었으면 감시 없이 돌리지 않는다
+                stop()
+                return
+            time.sleep(every)
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
     for line in p.stdout:
         log.write(line)
         lines.append(line.rstrip("\n"))
         if re.match(r"^(PASS|FAIL|SKIP|범위|[A-Z][a-z]+ 검사)", line):
             print(line.rstrip("\n")[:240], flush=True)
-        if guard.poll() is not None:  # 감시가 죽었으면 감시 없이 돌리지 않는다
-            subprocess.run([DOCKER, "stop", "-t", "10", NAME], stdin=subprocess.DEVNULL)
-            p.wait()
-            return p.returncode, lines, False
-    return p.wait(), lines, guard.poll() is None
+        if guard.poll() is not None:
+            stop()
+            break
+    rc = p.wait()
+    t.join(timeout=every + 1)
+    return rc, lines, not stopped.is_set() and guard.poll() is None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(2)
         if guard.poll() is not None:
             print("감시가 시작하자마자 꺼짐", file=sys.stderr)
-            return GUARD_DIED
+            code = GUARD_DIED  # JSON에도 같은 값을 남긴다(Codex 리뷰 지적)
+            return code
         with open(f"{out}.log", "a", encoding="utf-8") as log:
             for job in a.jobs:
                 log.write(f"### {job} {time.strftime('%T')}\n")
@@ -162,6 +193,10 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 if rc != 0 or r["FAIL"] or r["errors"]:
                     code = FAILED
+    except BaseException:  # 도중에 터지면 결과 파일에 0(통과)이 남지 않게 한다
+        if code == OK:
+            code = FAILED
+        raise
     finally:
         guard.terminate()
         work_mark.stop(work_mark.DEFAULT)
