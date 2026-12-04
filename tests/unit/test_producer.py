@@ -5,6 +5,7 @@ import asyncio
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -286,6 +287,54 @@ class GapSurvivesRestartTest(unittest.TestCase):
             self.assertEqual(c.pending["trade"]["reason"], "PLANNED_STOP")
 
         asyncio.run(go())
+
+
+class SpoolKeepsUnsentFilesTest(unittest.TestCase):
+    """버퍼 재전송 중 멈춘 뒤 같은 시간대에 새 버퍼가 생겨도 옛 파일을 덮어쓰지 않는다(14 T-015)."""
+
+    def test_old_sending_file_survives_new_spool_same_hour(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as d:
+            s = pr.Spool(Path(d))
+            s.append("t", b"k", b'{"a":1}')
+            first = s.take()  # 재전송 시작 → .sending, 여기서 멈췄다고 본다
+            s.append("t", b"k", b'{"a":2}')  # 재시작 뒤 같은 시간대에 새 버퍼
+            second = s.take()
+            files = sorted(Path(d).glob("*.sending"))
+            self.assertEqual(len(files), 2)  # 둘 다 살아 있다
+            lines = sorted(x.read_text() for x in files)
+            self.assertIn('"value": "{\\"a\\":1}"', lines[0] + lines[1])
+            self.assertIn('"value": "{\\"a\\":2}"', lines[0] + lines[1])
+            self.assertTrue(set(first) <= set(second))  # 남은 옛 파일도 다시 가져간다
+            s.append("t", b"k", b'{"a":3}')  # 또 멈췄다 다시 켜짐(같은 시간대 세 번째)
+            s.take()
+            self.assertEqual(len(list(Path(d).glob("*.sending"))), 3)
+
+
+class ReplayKeepsFileUntilAckedTest(unittest.TestCase):
+    def test_file_kept_when_flush_leaves_messages(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            sink = pr.Sink.__new__(pr.Sink)
+            sink.spool = pr.Spool(Path(d))
+            sink.spool.append("t", b"k", b'{"a":1}')
+            sink.p = mock.Mock()
+            sink.p.flush.return_value = 1  # 1건 아직 미확인
+            sink.send = mock.Mock()
+            sink.last_ok = time.monotonic()
+            sink.stop = mock.Mock()
+            sink.stop.wait.side_effect = [False, True]
+            sink._replay()
+            self.assertEqual(len(list(Path(d).glob("*.sending"))), 1)  # 지우지 않음
+            sink.p.flush.return_value = 0
+            sink.stop.wait.side_effect = [False, True]
+            sink._replay()
+            self.assertEqual(len(list(Path(d).glob("*.sending"))), 0)  # 다 받은 뒤 지움
 
 
 if __name__ == "__main__":

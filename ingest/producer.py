@@ -300,7 +300,8 @@ class Spool:
         out = []
         with self.lock:
             for p in sorted(self.folder.glob("spool-*.jsonl")):
-                q = p.with_suffix(".sending")
+                # 같은 시간대의 못 보낸 .sending이 남아 있어도 덮어쓰지 않게 이름을 겹치지 않게 한다
+                q = p.with_name(f"{p.stem}-{time.time_ns()}.sending")
                 p.rename(q)
                 out.append(q)
             out += [p for p in sorted(self.folder.glob("spool-*.sending")) if p not in out]
@@ -412,9 +413,14 @@ class Sink:
                         n += 1
                         if n % 10000 == 0:
                             self.p.flush(30)
-                self.p.flush(30)
+                left = self.p.flush(30)
+                if left:
+                    # Kafka가 받았다고 확인하지 않은 것이 있으면 파일을 남겨 다음에 다시 보낸다.
+                    # 다시 보내며 생기는 중복은 Silver가 지운다(빠지는 것보다 중복이 낫다, 09 2절)
+                    log(f"버퍼 {path.name}: {n}건 중 {left}건 미확인 → 파일을 남기고 다시 보냄")
+                    break
                 path.unlink()
-                log(f"버퍼 {path.name}의 {n}건을 Kafka로 다시 보냄")
+                log(f"버퍼 {path.name}의 {n}건을 Kafka가 모두 받음(미확인 0)")
 
     def settle(self) -> None:
         """지금까지 보낸 것이 Kafka나 버퍼에 들어갈 때까지 기다린다 (message.timeout 30초)."""
