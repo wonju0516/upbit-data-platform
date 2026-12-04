@@ -20,7 +20,7 @@ upbit-data-platform/
 ├── STRUCTURE.md           이 문서
 ├── verify.sh              커밋 전 검사 한 번에
 ├── .env.example           비밀값 이름만 (실제 값은 .env, git 밖)
-├── docs/                  설계 문서 01~10, RULES, LEDGER_SCHEMA, 아키텍처 그림(.svg·.excalidraw)
+├── docs/                  설계 문서 01~12, 13 협업 기록(실수), 14 트러블슈팅(장애), RULES, LEDGER_SCHEMA, 아키텍처 그림(.svg·.excalidraw)
 ├── experiments/LEDGER.tsv 측정 원장 (append-only, 코드가 씀)
 ├── env/                   Python 환경 선언(예정), 하드웨어 실측 hw-YYYYMMDD.md
 ├── tools/                 훅 본체·원장 도구 (Python 표준 라이브러리만)
