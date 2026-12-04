@@ -4,7 +4,7 @@
 
 ## 지금
 
-- 마지막 갱신: 2026-12-02
+- 마지막 갱신: 2026-12-04
 - 단계: 수집 → Kafka → Bronze → Silver → Gold 운영 중. 모니터링은 Discord와 노트북 연결이 남음. 하루 연속 실행 확인 끝(#12·#13 통과, 2026-12-02)
 - 대상 환경: 집 PC (Windows 11 + WSL2 Ubuntu + Docker Desktop)
 - 주 실행자: Claude Code (원격), 사용자 확인
@@ -27,6 +27,8 @@
 | 8 문서 정리, 종료 | P8 | 미착수 | | |
 
 ## 다음 할 일
+
+- **Airflow 2단계 진행 중**: 보안수정판2주 예외 확정, Airflow3.4.0+standard1.22.0·PostgreSQL16.16. 노트북 LocalExecutor 설치·실제DAG6개테스트 확인. PC 제한키는 사용자가 관리자 등록 완료, 노트북SSH5개제한검증·Airflow컨테이너접속/host key검증PASS. 실제배치는미실행. DAG일시정지·배치0건. 배치·Discord는 실행 전 멈춤.
 
 0. **하루치 분석 완료** (2026-11-28, `notes/01_day1_plan.md` 4절, 원장 `R20261128-043356-23b20a`): 공식 캔들 100% 일치, Bronze 하루 3.84GB, 끊김 6번(UNKNOWN 5). 결정 대기: D7 확정, 침묵 기준(#8, 제안 체결 12·현재가 10·호가 10초), UNKNOWN 판정 규칙(#6)
 1. **메모리 줄이기** (09 3절 "메모리 예산", M18): Bronze 잡 드라이버 1.5g·배치당 10만 건·`MALLOC_ARENA_MAX=2`·상한 2.5GB **적용**(새 데이터 없을 때 0.55GB, 따라잡기 도중 최대 2.0GB. 끝까지 따라잡기·장시간 값 미확인). 남은 것: Kafka GC 기록으로 힙 512MB 가능 여부 → WSL 20GB + `autoMemoryReclaim` **적용**(2026-11-29). Bronze 작은 파일 → `pipelines/compact.py`로 합침(M31), 매일 실행과 `VACUUM`은 남음. 프로젝트 외 프로그램은 끈 채로 둠
@@ -53,6 +55,8 @@
 
 | 날짜 | 결정 | 근거 |
 |---|---|---|
+| 2026-12-03 | **확정(사용자)**: 의존성 CVE는 수정판이 있으면 해당 패키지만 올리고, 수정판이 없고 HIGH/CRITICAL이며 사용하는 부품일 때만 CVE 사유로 중단. 다른 패키지는 공식 constraints 유지. 보안 수정판은 공개2주 예외로 즉시 사용(새 기능 버전에만2주), standard1.22.0 사용으로 최종 확정 | 09 9-1절 의존성 CVE 처리 기준 |
+| 2026-12-03 | **확정(사용자)**: 보안 우선 Airflow3.4.0·PostgreSQL16.16 선택, 09 9-1절 운영 계열 기준 예외. 공개2주·CVE·digest 조건 유지. 공식 constraints의 provider CVE 때문에 설치는 보류 | 09 이미지 기준 예외·Airflow2단계 재확인 |
 | 2026-11-25 | 이 저장소 규칙(`docs/RULES.md` v1.0)을 따른다. DE 단계에 필요한 부분만 먼저 적용 | 사용자 지시 |
 | 2026-11-25 | 결과가 들어가는 작업은 이슈 → 브랜치 → PR → CI. 문서·환경은 main에 바로 | 09 문서 9-1절 |
 | 2026-11-25 | PC GitHub 인증은 저장소 전용 deploy key | 09 문서 9-1절 |
@@ -107,6 +111,13 @@
 - 에이전트의 개인 기억은 공유되지 않습니다. 공유 채널은 커밋 · `STATE.md` · 원장뿐입니다.
 
 ## 최근 변경
+
+- 2026-12-04 · Codex(설치·조사)·Claude(검토·기록) · 노트북 Airflow 설치·SSH 제한 확인, 첫 일일 배치는 compact에서 실패(DAG `.decode()` 버그 + WSL 연결 시간 초과) · 09 M60, 10 한계. **잘못한 것**: ① Claude가 Codex 프롬프트에 끊김 날짜를 12-02로 잘못 씀(실제 12-03, 원본 기록은 정확) ② 설치·시험·실패를 토큰 아끼려 원장에 바로 안 적고 미룸 ③ WSL 오류 발생 시각을 남기지 않음 → 실패는 시각과 함께 바로 원장에
+- 2026-12-04 · Codex · 사용자 PC 관리자 제한키 등록 뒤 노트북에서 임의명령/추가옵션/잘못된날짜/포트전달/PTY거절5건과 Airflow SSH provider 접속·host key검증PASS. DAG일시정지·실행0·import오류0. 실제배치·Discord·커밋없음.
+
+- 2026-12-03 · Codex · 보안수정판2주예외 확정, Airflow3.4.0+standard1.22.0 단독교체 이미지·PostgreSQL16.16 노트북 설치. 실제DAG6개시험PASS. PC강제키 관리자등록 전 대기, 배치·Discord·커밋없음. API auth상태의읽기전용오류는쓰기폴더분리로수정(최종건강상태는codex기록).
+
+- 2026-12-03 · Codex · 사용자 확정 버전 예외(보안 우선 Airflow3.4.0·PostgreSQL16.16)를 09·STATE에 기록. 공개2주·이미지 메타데이터는 확인했으나 공식 constraints의 provider CVE로 설치 보류. 실제 설치·키 생성·배치는 하지 않음.
 
 - 2026-12-03 · Codex(구현)·Claude(검토) · Airflow 일일 배치 1단계(설치 없음): `dags/daily_checks.py`(compact → silver → gold → recon_row_count → recon_candles → contract, 앞 단계 성공 때만, 한 날짜씩), 실행기에 compact·recon_candles·공용 잠금·최대 커밋률·`--stop-on-fail`(기본 동작 유지), recon_candles 불일치를 06 기준대로 실패 종료. 노트북 Airflow·KST 10:30·local[2]·Discord 일반 채널 확정(사용자). 14시 미완료 경보·SSH 명령 제한은 설계만. verify 167개(실제 Airflow 로딩 1개 SKIP). 다음: 노트북 설치(승인됨), 예비 수집기
 - 2026-12-03 · Codex(구현)·Claude(검토·기록) · `recon_row_count` 저장 배치: 12-02 29행 모두 균형, Gold 건수가 gold_check와 같음 · 09 M59. 실패 2번(HDFS 권한, 메모리 조회 일시 실패)을 원인과 함께 원장에. **잘못한 것**: 원장 세 행을 한 번에 더한 뒤 첫 record 커밋에 모두 들어감 → 나머지 두 Run-Id는 빈 record 커밋으로 계보를 이음

@@ -1,6 +1,6 @@
 """노트북 Airflow 일일 배치. 순서·날짜·명령 함수는 Airflow 없이도 import할 수 있다.
 
-아직 배포하지 않음. upbit_batch SSH Connection extra의 wsl_repo에 PC 저장소를 설정한다.
+upbit_batch SSH Connection은 전용 제한 키와 PC host key를 사용한다. DAG는 처음 일시 정지한다.
 Discord 일반 채널 웹훅은 discord_general Connection password에만 둔다.
 """
 
@@ -30,14 +30,7 @@ def daily_plan(interval_end: datetime) -> tuple:
 def runner_script(job: str, day: str) -> str:
     if job not in JOBS or datetime.strptime(day, "%Y-%m-%d").date().isoformat() != day:
         raise ValueError("허용하지 않는 검사 또는 날짜")
-    return f"exec python3 tools/run_checks.py --date {day} --stop-on-fail {job}\n"
-
-
-def wsl_command(repo: str) -> str:
-    # Windows cmd를 지나므로 경로에 명령 삽입 문자를 허용하지 않는다.
-    if not repo.startswith("/") or any(c in repo for c in '\n\r"%&|<>^`$'):
-        raise ValueError("안전한 WSL 절대 경로가 필요합니다")
-    return f'wsl --cd "{repo}" -e bash -s'
+    return json.dumps({"job": job, "date": day}, separators=(",", ":")) + "\n"
 
 
 def failure_message(context: dict) -> str:
@@ -79,13 +72,12 @@ else:
     def execute_step(job, **context):
         day = target_date(context["data_interval_end"])
         hook = SSHHook(ssh_conn_id="upbit_batch", cmd_timeout=None)
-        repo = BaseHook.get_connection("upbit_batch").extra_dejson["wsl_repo"]
-        # bash -s 표준 입력으로 보내 cmd의 작은따옴표 손상을 피한다.
+        # 서버 강제 진입점이 JSON만 파싱한다. 셸/경로를 원격 요청에 넣지 않는다.
         with hook.get_conn() as client:
             channel = client.get_transport().open_session()
             try:
                 channel.set_combine_stderr(True)
-                channel.exec_command(wsl_command(repo))
+                channel.exec_command("upbit-batch")
                 channel.sendall(runner_script(job, day).encode())
                 channel.shutdown_write()
                 with channel.makefile("r") as output:

@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -20,7 +21,7 @@ class DailyPlanTest(unittest.TestCase):
         self.assertEqual(tuple(x[1] for x in plan), (None, *dc.JOBS[:-1]))
         self.assertEqual({x[2] for x in plan}, {"2026-12-02"})
         for job, _, day in plan:
-            self.assertIn("--stop-on-fail", dc.runner_script(job, day))
+            self.assertEqual(json.loads(dc.runner_script(job, day)), {"job": job, "date": day})
 
     def test_date_uses_interval_end_not_current_time(self):
         for instant, want in [
@@ -40,10 +41,6 @@ class DailyPlanTest(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 dc.runner_script(job, day)
-        self.assertEqual(dc.wsl_command("/repo path"), 'wsl --cd "/repo path" -e bash -s')
-        for path in ("relative", '/repo" & bad', "/repo\ncommand", "/repo%PATH%"):
-            with self.assertRaises(ValueError):
-                dc.wsl_command(path)
 
     def test_failure_notice_does_not_include_exception_secrets(self):
         msg = dc.failure_message(

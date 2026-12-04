@@ -86,3 +86,7 @@ upbit-data-platform/
 - `dags/daily_checks.py`: 노트북 DAG와 Airflow 없이 읽는 순서·의존·날짜·명령 함수. 계산은 PC 실행기.
 - `tests/unit/test_daily_checks.py`: 위 순수 함수와 실패 입력 시험. 실제 Airflow 로딩은 의존성이 없으면 SKIP.
 - `tools/run_checks.py`: compact·공식 캔들 포함 공용 잠금·메모리 감시·선택적 실패 중단, JSON 최대 커밋률.
+
+- `docker/airflow/Dockerfile`·`compose.yml`: 노트북 LocalExecutor+PostgreSQL 전용 구성. 다른 모니터링과 분리, 각 컨테이너 메모리 상한.
+- `docker/airflow/ssh-entry.ps1`·`install-key.ps1`: Windows 전용 키의 고정 진입점·관리자 적용 절차(사용자가 적용). 비밀값/실제 경로는 git 밖에서 전달.
+- `tools/ssh_batch.py`·`tests/unit/test_ssh_batch.py`: 허용된 JSON 날짜·검사만 기존 실행기에 전달, 경로/추가 옵션/셸/중복 키 거절.
