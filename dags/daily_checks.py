@@ -43,6 +43,24 @@ def failure_message(context: dict) -> str:
     )
 
 
+def execute_channel(channel, job: str, day: str) -> None:
+    """SSH 출력·종료 처리를 Airflow 없이 시험한다. 어떤 실패에도 채널을 닫는다."""
+    try:
+        channel.set_combine_stderr(True)
+        channel.exec_command("upbit-batch")
+        channel.sendall(runner_script(job, day).encode())
+        channel.shutdown_write()
+        with channel.makefile("r") as output:
+            for line in output:
+                text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else line
+                print(text.rstrip(), flush=True)
+        code = channel.recv_exit_status()
+    finally:
+        channel.close()
+    if code != 0:
+        raise RuntimeError(f"PC 배치 실패: {job}, 종료 코드 {code}")
+
+
 # PC/CI에는 Airflow를 설치하지 않는다. 순수 함수 시험은 항상 실행한다.
 try:
     from airflow.providers.ssh.hooks.ssh import SSHHook
@@ -75,19 +93,7 @@ else:
         # 서버 강제 진입점이 JSON만 파싱한다. 셸/경로를 원격 요청에 넣지 않는다.
         with hook.get_conn() as client:
             channel = client.get_transport().open_session()
-            try:
-                channel.set_combine_stderr(True)
-                channel.exec_command("upbit-batch")
-                channel.sendall(runner_script(job, day).encode())
-                channel.shutdown_write()
-                with channel.makefile("r") as output:
-                    for line in output:
-                        print(line.decode("utf-8", errors="replace").rstrip(), flush=True)
-                code = channel.recv_exit_status()
-            finally:
-                channel.close()
-        if code != 0:
-            raise RuntimeError(f"PC 배치 실패: {job}, 종료 코드 {code}")
+            execute_channel(channel, job, day)
 
     with DAG(
         dag_id="upbit_daily_checks",

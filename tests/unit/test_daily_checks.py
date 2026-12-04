@@ -1,10 +1,13 @@
 import importlib.util
+import io
 import json
 import sys
 import unittest
+from contextlib import nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -65,3 +68,57 @@ class DailyPlanTest(unittest.TestCase):
             self.assertEqual(
                 dc.dag.get_task(job).upstream_task_ids, {previous} if previous else set()
             )
+
+
+class SSHOutputTest(unittest.TestCase):
+    def channel(self, lines, code=0):
+        channel = MagicMock()
+        channel.makefile.return_value = nullcontext(lines)
+        channel.recv_exit_status.return_value = code
+        return channel
+
+    def test_text_bytes_mixed_invalid_utf8_and_empty_output(self):
+        for lines, expected in [
+            (["한글\n"], "한글\n"),
+            (["한글\n".encode()], "한글\n"),
+            (["시작\n", b"PASS\n"], "시작\nPASS\n"),
+            ([b"bad \xff\n"], "bad \ufffd\n"),
+            ([], ""),
+        ]:
+            with self.subTest(lines=lines), redirect_stdout(io.StringIO()) as output:
+                channel = self.channel(lines)
+                dc.execute_channel(channel, "compact", "2026-12-03")
+                self.assertEqual(output.getvalue(), expected)
+                channel.close.assert_called_once_with()
+                channel.recv_exit_status.assert_called_once_with()
+                self.assertEqual(
+                    json.loads(channel.sendall.call_args.args[0]),
+                    {"job": "compact", "date": "2026-12-03"},
+                )
+
+    def test_remote_failure_is_not_hidden_by_text_output(self):
+        for line in ("실패\n", "실패\n".encode()):
+            with self.subTest(line=line), redirect_stdout(io.StringIO()):
+                channel = self.channel([line], code=1)
+                with self.assertRaisesRegex(RuntimeError, "compact, 종료 코드 1"):
+                    dc.execute_channel(channel, "compact", "2026-12-03")
+                channel.close.assert_called_once_with()
+
+    def test_read_failure_closes_channel_without_receiving_exit_status(self):
+        def broken():
+            yield "시작\n"
+            raise OSError("SSH read failed")
+
+        channel = self.channel(broken())
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(OSError, "SSH read failed"):
+            dc.execute_channel(channel, "compact", "2026-12-03")
+        channel.close.assert_called_once_with()
+        channel.recv_exit_status.assert_not_called()
+
+    def test_request_failure_closes_channel(self):
+        channel = self.channel([])
+        channel.sendall.side_effect = OSError("SSH send failed")
+        with self.assertRaisesRegex(OSError, "SSH send failed"):
+            dc.execute_channel(channel, "compact", "2026-12-03")
+        channel.close.assert_called_once_with()
+        channel.recv_exit_status.assert_not_called()

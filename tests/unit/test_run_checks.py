@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -166,13 +167,52 @@ class BatchSafetyTest(unittest.TestCase):
         self.assertIn("--before=2026-12-03", c)
         self.assertIn("--verify", c)
         compact_cmd = rc.docker_cmd("C:\\repo", c)
-        self.assertEqual(compact_cmd[compact_cmd.index("--memory") + 1], "2.5g")
-        self.assertIn("--driver-memory=1.5g", compact_cmd)
+        self.assertEqual(compact_cmd[compact_cmd.index("--memory") + 1], "2560m")
+        self.assertIn("--driver-memory=1536m", compact_cmd)
         cmd = rc.docker_cmd("C:\\repo", c)
         self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
         c = rc.job_args("recon_candles", a)
         self.assertIn("--out=/recon", c)
         self.assertIn("C:\\repo\\data\\recon:/recon:rw", rc.docker_cmd("C:\\repo", c))
+
+    def assert_integer_memory(self, cmd):
+        values = []
+        for i, arg in enumerate(cmd):
+            if arg.startswith("--") and "memory" in arg:
+                value = arg.split("=", 1)[1] if "=" in arg else cmd[i + 1]
+                self.assertIsNotNone(re.fullmatch(r"[1-9][0-9]*[mg]", value), (arg, value))
+                values.append(value)
+        self.assertGreaterEqual(len(values), 2)  # Docker 상한과 Spark 드라이버 모두
+
+    def test_all_jobs_generate_integer_memory_with_units(self):
+        for job in (
+            "bronze",
+            "silver",
+            "gold",
+            "contract",
+            "recon",
+            "recon-cases",
+            "compact",
+            "recon_candles",
+        ):
+            for partial in (False, True):
+                with self.subTest(job=job, partial=partial):
+                    args = SimpleNamespace(date="2026-12-03", partial=partial)
+                    self.assert_integer_memory(rc.docker_cmd("C:\\repo", rc.job_args(job, args)))
+
+    def test_memory_check_rejects_fractional_values_for_both_options(self):
+        args = SimpleNamespace(date="2026-12-03", partial=False)
+        cmd = rc.docker_cmd("C:\\repo", rc.job_args("compact", args))
+        for option, value in (("--driver-memory", "1.5g"), ("--memory", "2.5g")):
+            with self.subTest(option=option):
+                bad = cmd.copy()
+                i = next(i for i, token in enumerate(bad) if token.split("=", 1)[0] == option)
+                if "=" in bad[i]:
+                    bad[i] = f"{option}={value}"
+                else:
+                    bad[i + 1] = value
+                with self.assertRaises(AssertionError):
+                    self.assert_integer_memory(bad)
 
     def test_compact_waits_for_existing_utc_one_hour_cutoff(self):
         now = datetime(2026, 12, 3, 0, 59, tzinfo=timezone.utc)

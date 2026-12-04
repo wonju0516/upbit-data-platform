@@ -158,8 +158,8 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
     user = "spark" if job and any(x in job[0] for x in ("recon_row_count", "compact")) else "0"
     compact = bool(job and job[0].endswith("/compact.py"))
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
-    memory = "2.5g" if compact else "2g"
-    spark = ["--driver-memory=1.5g" if compact and x == "--driver-memory=1g" else x for x in SPARK]
+    memory = "2560m" if compact else "2g"
+    spark = ["--driver-memory=1536m" if compact and x == "--driver-memory=1g" else x for x in SPARK]
     return [
         DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", memory,
         "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
