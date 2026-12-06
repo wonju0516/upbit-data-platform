@@ -66,12 +66,19 @@ class TicksTest(unittest.TestCase):
         return pr.dt.datetime.fromtimestamp(ms / 1000, pr.dt.timezone.utc).date()
 
     def test_params_today(self):
-        p = pr.ticks_params("KRW-BTC", self.day(T), "03:04:05", T + 60_000, None)
+        p = pr.ticks_params("KRW-BTC", self.day(T), "03:04:05", self.day(T), None)
         self.assertEqual(p, {"market": "KRW-BTC", "count": 500, "to": "03:04:05"})
 
     def test_params_days_ago_and_cursor(self):
-        p = pr.ticks_params("KRW-BTC", self.day(T - DAY), None, T, 42)
+        p = pr.ticks_params("KRW-BTC", self.day(T - DAY), None, self.day(T), 42)
         self.assertEqual(p, {"market": "KRW-BTC", "count": 500, "days_ago": 1, "cursor": 42})
+
+    def test_params_count_from_last_trade_date(self):
+        """오늘 아직 체결이 없는 마켓: 어제가 days_ago 0이다(2026-12-05 EURC·USDG, T-022)."""
+        p = pr.ticks_params("KRW-EURC", self.day(T - DAY), None, self.day(T - DAY), None)
+        self.assertNotIn("days_ago", p)
+        p = pr.ticks_params("KRW-EURC", self.day(T - 2 * DAY), None, self.day(T - DAY), None)
+        self.assertEqual(p["days_ago"], 1)
 
     def test_days_same_day(self):
         self.assertEqual(pr.utc_days(T, T + 16_000), [(self.day(T), "03:04:24")])
@@ -179,7 +186,11 @@ class GapSurvivesRestartTest(unittest.TestCase):
         a = argparse.Namespace(
             data_dir=self.tmp.name, producer_id="p", drop_at=None, mute_at=None, silence_sec=10
         )
-        return pr.Collector(a, FakeSink(), ["KRW-BTC"])
+        c = pr.Collector(a, FakeSink(), ["KRW-BTC"])
+        c._latest_date = lambda code: pr.dt.datetime.fromtimestamp(
+            T / 1000, pr.dt.timezone.utc
+        ).date()
+        return c
 
     def state(self, **kw):
         (Path(self.tmp.name) / "p-state.json").write_text(json.dumps(kw), encoding="utf-8")
@@ -233,6 +244,54 @@ class GapSurvivesRestartTest(unittest.TestCase):
             got = [v["payload"]["timestamp"] for t, v in c.sink.out if t == pr.TOPICS["trade"]]
             self.assertEqual(got, [T - 59_000, T - 3_000, T + 1_000])
             self.assertEqual(c.sink.gaps()[0]["gap_start_ms"], T)  # 기록은 그대로
+
+        asyncio.run(go())
+
+    def test_backfill_asks_days_from_last_trade_date(self):
+        """오늘 체결이 없는 마켓은 어제를 days_ago 없이, 오늘은 묻지 않는다(T-022)."""
+
+        async def go():
+            c = self.make()
+            today = pr.dt.datetime.fromtimestamp(T / 1000, pr.dt.timezone.utc).date()
+            yday = today - pr.dt.timedelta(days=1)
+            c._latest_date = lambda code: yday
+            asked = []
+
+            def ticks(code, day, to, latest, cursor):
+                asked.append(pr.ticks_params(code, day, to, latest, cursor))
+                return [{"timestamp": T - DAY, "sequential_id": 1, "trade_date_utc": str(day)}]
+
+            c._ticks = ticks
+            rec = pr.gap_record("p", None, "trade", T - 2 * DAY, T, "PLANNED_STOP")
+            c.backfilling.append(rec)
+            await c.backfill(rec)
+            self.assertEqual([p.get("days_ago") for p in asked], [None, 1])
+            self.assertEqual(c.sink.gaps()[0]["backfill_failed_markets"], 0)
+
+        asyncio.run(go())
+
+    def test_backfill_marks_shifted_day_as_failed(self):
+        async def go():
+            c = self.make()
+            c._ticks = lambda *a: [
+                {"timestamp": T, "sequential_id": 1, "trade_date_utc": "2000-01-01"}
+            ]
+            rec = pr.gap_record("p", None, "trade", T, T + 5_000, "SERVER_CLOSE")
+            c.backfilling.append(rec)
+            await c.backfill(rec)
+            g = c.sink.gaps()[0]
+            self.assertEqual((g["backfilled_trades"], g["backfill_failed_markets"]), (0, 1))
+
+        asyncio.run(go())
+
+    def test_backfill_latest_date_failure_counts_market(self):
+        async def go():
+            c = self.make()
+            c._latest_date = lambda code: None
+            rec = pr.gap_record("p", None, "trade", T, T + 5_000, "SERVER_CLOSE")
+            c.backfilling.append(rec)
+            await c.backfill(rec)
+            self.assertEqual(c.sink.gaps()[0]["backfill_failed_markets"], 1)
 
         asyncio.run(go())
 

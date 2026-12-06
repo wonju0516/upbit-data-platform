@@ -130,14 +130,17 @@ def utc_days(start_ms: int, end_ms: int, margin_ms: int = 2000) -> list[tuple[dt
 
 
 def ticks_params(
-    market: str, day: dt.date, to: str | None, now_ms: int, cursor: int | None
+    market: str, day: dt.date, to: str | None, latest: dt.date, cursor: int | None
 ) -> dict:
-    """REST 체결 이력 요청 값. 오늘(UTC)이 아니면 days_ago를 붙인다."""
-    today = dt.datetime.fromtimestamp(now_ms / 1000, dt.timezone.utc).date()
+    """REST 체결 이력 요청 값. day가 그 마켓의 마지막 체결 날짜(latest)가 아니면 days_ago를 붙인다.
+
+    업비트의 days_ago는 오늘이 아니라 그 마켓의 마지막 체결 날짜(UTC)부터 센다. 오늘 아직 체결이
+    없는 마켓에 오늘 기준으로 세면 하루씩 밀려 받는다(2026-12-05 EURC·USDG 88분, docs/14 T-022).
+    """
     p: dict = {"market": market, "count": TICKS_PAGE}
     if to is not None:
         p["to"] = to
-    days = (today - day).days
+    days = (latest - day).days
     if days > 0:
         p["days_ago"] = days
     if cursor is not None:
@@ -577,12 +580,24 @@ class Collector:
         total = 0
         failed: set[str] = set()
         for code in list(self.codes):
+            await self.rest_limiter.wait()
+            latest = await asyncio.to_thread(self._latest_date, code)
+            if latest is None:
+                failed.add(code)
+                continue
             for day, to in utc_days(start, end):
+                if day > latest:  # 그날은 아직 체결이 없음
+                    continue
                 cursor = None
                 while True:
                     await self.rest_limiter.wait()
-                    rows = await asyncio.to_thread(self._ticks, code, day, to, cursor)
+                    rows = await asyncio.to_thread(self._ticks, code, day, to, latest, cursor)
                     if rows is None:
+                        failed.add(code)
+                        break
+                    got = rows[0].get("trade_date_utc") if rows else None
+                    if got and got != day.isoformat():  # 날짜가 밀려 왔으면 그 날은 못 채움
+                        log(f"REST 체결 {code} 날짜 다름: {day} 요청, {got} 받음")
                         failed.add(code)
                         break
                     t = now_ms()
@@ -613,10 +628,21 @@ class Collector:
         self.backfilling.remove(rec)
         self.save_state()
 
+    def _latest_date(self, code: str) -> dt.date | None:
+        """그 마켓의 마지막 체결 날짜(UTC). days_ago의 기준이다. 체결 기록이 없으면 오늘."""
+        rows = self._get_ticks(code, {"market": code, "count": 1})
+        if rows is None:
+            return None
+        if rows and rows[0].get("trade_date_utc"):
+            return dt.date.fromisoformat(rows[0]["trade_date_utc"])
+        return dt.datetime.fromtimestamp(now_ms() / 1000, dt.timezone.utc).date()
+
     def _ticks(
-        self, code: str, day: dt.date, to: str | None, cursor: int | None
+        self, code: str, day: dt.date, to: str | None, latest: dt.date, cursor: int | None
     ) -> list[dict] | None:
-        params = ticks_params(code, day, to, now_ms(), cursor)
+        return self._get_ticks(code, ticks_params(code, day, to, latest, cursor))
+
+    def _get_ticks(self, code: str, params: dict) -> list[dict] | None:
         for i in range(3):
             try:
                 return json.loads(http_get(TICKS_URL, params))
