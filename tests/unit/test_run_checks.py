@@ -244,6 +244,19 @@ class BatchSafetyTest(unittest.TestCase):
         self.assertIn("--tables=all", v)
         self.assertIn("--action=vacuum", v)
 
+    def test_gold_recompute_rebuilds_one_day_as_hdfs_writer(self):
+        a = SimpleNamespace(date="2026-12-04", partial=False, tables="")
+        g = rc.job_args("gold_recompute", a)
+        self.assertEqual(g[0], "/app/pipelines/gold_stream.py")
+        self.assertIn("--from=2026-12-04", g)
+        self.assertIn("--to=2026-12-04", g)
+        self.assertIn("--tables=fact_candle_1m", g)  # 기본은 늦은 체결이 생기는 캔들만
+        self.assertIn("--contracts=/contracts", g)  # 이미지 기본 경로가 아니라 마운트한 곳
+        cmd = rc.docker_cmd("C:\\repo", g)
+        self.assertEqual(cmd[cmd.index("-u") + 1], "spark")  # root면 HDFS 쓰기 거절(T-009)
+        a.tables = "fact_orderbook_1m"
+        self.assertIn("--tables=fact_orderbook_1m", rc.job_args("gold_recompute", a))
+
     def test_vacuum_without_scope_refused_before_start(self):
         with mock.patch.object(rc.mem_guard, "read_now") as read:
             self.assertEqual(rc.main(["vacuum", "--date", "2026-12-03"]), rc.FAILED)

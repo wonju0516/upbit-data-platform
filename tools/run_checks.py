@@ -116,6 +116,14 @@ def job_args(job: str, a) -> list[str]:
         if getattr(a, "retain_hours", None) is None or not tables:
             raise ValueError("vacuum은 --tables와 --retain-hours가 필요합니다")
         return out + ["--action=vacuum", f"--retain-hours={a.retain_hours}", *tables]
+    if job == "gold_recompute":
+        # 손으로만: 스트림이 지나간 분에 늦게 들어온 Silver 행(재개 뒤 REST 보충 등)을
+        # 그날 하루 단위로 다시 만든다(12-06 실측: 12-04 UTC 22~23시 캔들 빠짐)
+        tables = getattr(a, "tables", "") or "fact_candle_1m"
+        return [
+            "/app/pipelines/gold_stream.py", f"--lake={LAKE}", "--contracts=/contracts",
+            f"--from={a.date}", f"--to={a.date}", f"--tables={tables}",
+        ]  # fmt: skip
     if job == "recon_candles":
         return [
             "/app/pipelines/recon_candles.py",
@@ -165,7 +173,8 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
         return f"{win_root}\\{sub}:{dst}:ro"
 
     # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
-    user = "spark" if job and any(x in job[0] for x in ("recon_row_count", "compact")) else "0"
+    writers = ("recon_row_count", "compact", "gold_stream")
+    user = "spark" if job and any(x in job[0] for x in writers) else "0"
     compact = bool(job and job[0].endswith("/compact.py"))
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
     memory = "2560m" if compact else "2g"
@@ -257,6 +266,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "recompress",
             "vacuum",
             "vacuum_daily",
+            "gold_recompute",
         ],
     )
     ap.add_argument(
