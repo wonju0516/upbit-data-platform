@@ -231,6 +231,8 @@ class BatchSafetyTest(unittest.TestCase):
         self.assertIn("--tables=bronze_orderbook_raw", v)
         cmd = rc.docker_cmd("C:\\repo", v)
         self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
+        self.assertIn("--master=local[1]", rc.docker_cmd("C:\\repo", r))
+        self.assertIn("--master=local[2]", rc.docker_cmd("C:\\repo", rc.job_args("compact", a)))
 
     def test_vacuum_without_scope_refused_before_start(self):
         with mock.patch.object(rc.mem_guard, "read_now") as read:

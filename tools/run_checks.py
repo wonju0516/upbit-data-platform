@@ -162,6 +162,8 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
     memory = "2560m" if compact else "2g"
     spark = ["--driver-memory=1536m" if compact and x == "--driver-memory=1g" else x for x in SPARK]
+    if "--action=recompress" in job:  # snappy 560MB 파일 둘을 함께 읽으면 힙 부족(12-06 실측)
+        spark = ["--master=local[1]" if x == "--master=local[2]" else x for x in spark]
     return [
         DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", memory,
         "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
