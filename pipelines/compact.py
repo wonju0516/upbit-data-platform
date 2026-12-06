@@ -42,6 +42,14 @@ def vacuum_targets(dic) -> list[tuple[str, None]]:
     return [(f"{c[0]['layer']}/{t}", None) for t, c in dic.items() if c[0]["layer"] in LAYERS]
 
 
+OPS = {"optimize": "OPTIMIZE", "recompress": "WRITE"}
+
+
+def own_versions(history: list[tuple[int, str]], v0: int, op: str) -> list[int]:
+    """v0 뒤에 이 실행이 만든 커밋 버전(오름차순). 다른 작업(스트림 MERGE 등)은 뺀다."""
+    return sorted(v for v, o in history if v > v0 and o == op)
+
+
 def date_range(part: str, before: date, start: date | None) -> str:
     """합칠 날짜 조건. start가 없으면 before 앞의 모든 날짜(처음 따라잡기용)."""
     where = f"{part} < DATE'{before}'"
@@ -212,7 +220,15 @@ def main() -> int:
             row["grew"] = True
             bad += 1
         if a.verify:
-            x, y = total(v0), total()
+            # 스트림이 같은 표에 계속 쓰므로 "합치기 직전 vs 합친 버전"만 비교한다.
+            # 12-06 실측: 최신과 비교하면 그사이 Silver MERGE로 달라짐.
+            hist = spark.sql(f"DESCRIBE HISTORY delta.`{path}`").select("version", "operation")
+            mine = own_versions([(r[0], r[1]) for r in hist.collect()], v0, OPS[a.action])
+            if a.action == "optimize":  # 합친 것이 없으면 바뀐 파일도 없다
+                x = total(mine[0] - 1) if mine else total(v0)
+                y = total(mine[-1]) if mine else x
+            else:
+                x, y = total(v0), total()
             row["same"] = x == y
             row["rows"] = x[0]
             bad += x != y

@@ -63,6 +63,11 @@ class CompactSafetyTest(unittest.TestCase):
         )
         self.assertEqual(cp.targets(dic), [("bronze/bronze_trade_raw", "ingest_date")])
 
+    def test_verify_uses_own_commit_not_concurrent_stream(self):
+        hist = [(10, "MERGE"), (11, "OPTIMIZE"), (12, "MERGE"), (9, "OPTIMIZE")]
+        self.assertEqual(cp.own_versions(hist, 10, "OPTIMIZE"), [11])
+        self.assertEqual(cp.own_versions(hist, 11, "OPTIMIZE"), [])
+
     def test_vacuum_sql(self):
         self.assertEqual(
             cp.vacuum_sql("hdfs://x/t", 0, True), "VACUUM delta.`hdfs://x/t` RETAIN 0 HOURS DRY RUN"
