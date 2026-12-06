@@ -10,6 +10,10 @@ export type Market = {
   close: number | null;
   last_minute: string | null;
   synced_at: string | null;
+  /** 마지막 분까지 60분의 거래대금 합(원) */
+  notional_60m: number | null;
+  /** 마지막 분까지 60분의 1분 종가(오래된 것부터) */
+  closes_60m: number[] | null;
 };
 
 export type OrderbookMinute = {
@@ -22,19 +26,6 @@ export type OrderbookMinute = {
   last_event_at: string;
 };
 
-export type ReconDay = {
-  recon_date: string;
-  official_minutes: number;
-  match_minutes: number;
-  rounded_minutes: number;
-  diff_minutes: number;
-  missing_minutes: number;
-  gap_missing_minutes: number;
-  min_hour_ratio: number | null;
-  complete: boolean;
-  checked_at: string;
-};
-
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
@@ -45,7 +36,6 @@ export const api = {
   markets: () => get<Market[]>("/api/markets"),
   candles: (m: string, minutes = 120) =>
     get<Candle[]>(`/api/markets/${encodeURIComponent(m)}/candles?minutes=${minutes}`),
-  orderbook: (m: string, minutes = 30) =>
+  orderbook: (m: string, minutes = 60) =>
     get<OrderbookMinute[]>(`/api/markets/${encodeURIComponent(m)}/orderbook?minutes=${minutes}`),
-  recon: (days = 14) => get<ReconDay[]>(`/api/recon/daily?days=${days}`),
 };

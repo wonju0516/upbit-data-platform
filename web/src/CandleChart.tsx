@@ -37,23 +37,29 @@ export function CandleChart({ candles }: { candles: Candle[] }) {
             </text>
           </g>
         ))}
-        {candles.map((c, i) => {
-          const x = i * step + step / 2;
-          const up = c.close >= c.open;
-          const top = y(Math.max(c.open, c.close));
-          return (
-            <g key={c.minute_start} className={up ? "up" : "down"} opacity={c.is_filled ? 0.35 : 1}>
-              <line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} />
-              <rect
-                x={x - body / 2}
-                y={top}
-                width={body}
-                height={Math.max(1, y(Math.min(c.open, c.close)) - top)}
-                rx={1}
-              />
-            </g>
-          );
-        })}
+        <g className="reveal">
+          {candles.map((c, i) => {
+            const x = i * step + step / 2;
+            const up = c.close >= c.open;
+            const top = y(Math.max(c.open, c.close));
+            return (
+              <g
+                key={c.minute_start}
+                className={up ? "up" : "down"}
+                opacity={c.is_filled ? 0.35 : 1}
+              >
+                <line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} />
+                <rect
+                  x={x - body / 2}
+                  y={top}
+                  width={body}
+                  height={Math.max(1, y(Math.min(c.open, c.close)) - top)}
+                  rx={1}
+                />
+              </g>
+            );
+          })}
+        </g>
         {hover != null && (
           <line
             className="cross"
