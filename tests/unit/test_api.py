@@ -1,0 +1,107 @@
+import sys
+import unittest
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "api"))
+import app as api  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+T = datetime(2026, 12, 6, 7, 0, tzinfo=timezone.utc)
+
+
+class FakeDb:
+    """SQL에 든 표 이름으로 미리 정한 행을 돌려주고, 받은 SQL·값을 남긴다."""
+
+    def __init__(self, known=("KRW-BTC",)):
+        self.known = set(known)
+        self.calls = []
+
+    def rows(self, sql, params=()):
+        self.calls.append((sql, params))
+        if sql.startswith("SELECT 1 FROM serve_market_current"):
+            return [{"?": 1}] if params[0] in self.known else []
+        if "FROM serve_candle_1m WHERE market" in sql:
+            return [{"minute_start": T, "close": Decimal("140000000.5"), "volume": Decimal("1.25")}]
+        if "FROM serve_recon_daily" in sql:
+            return [{"recon_date": T.date(), "official_minutes": 181072}]
+        if "max(minute_start) AS last_minute" in sql:
+            return [{"last_minute": T, "last_synced_at": T}]
+        return []
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.db = FakeDb()
+        api.app.dependency_overrides[api.get_db] = lambda: self.db
+        self.c = TestClient(api.app)
+
+    def tearDown(self):
+        api.app.dependency_overrides.clear()
+
+    def test_candles_turn_decimal_and_time_into_json(self):
+        r = self.c.get("/api/markets/KRW-BTC/candles?minutes=30")
+        self.assertEqual(r.status_code, 200)
+        row = r.json()[0]
+        self.assertEqual(row["close"], 140000000.5)
+        self.assertEqual(row["minute_start"], "2026-12-06T07:00:00+00:00")
+        sql, params = self.db.calls[-1]
+        self.assertEqual(params, ("KRW-BTC", "KRW-BTC", 30))
+        self.assertIn("ORDER BY minute_start", sql)
+
+    def test_bad_market_is_rejected_before_db(self):
+        for bad in ("BTC", "krw-btc", "KRW-BTC;DROP", "KRW-" + "A" * 30):
+            r = self.c.get(f"/api/markets/{bad}/candles")
+            self.assertEqual(r.status_code, 422, bad)
+        self.assertEqual(self.db.calls, [])
+
+    def test_unknown_market_is_404(self):
+        r = self.c.get("/api/markets/KRW-NOPE/orderbook")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(len(self.db.calls), 1)
+
+    def test_minutes_and_days_have_limits(self):
+        for q in ("minutes=0", "minutes=1441", "minutes=x"):
+            self.assertEqual(self.c.get(f"/api/markets/KRW-BTC/candles?{q}").status_code, 422, q)
+        self.assertEqual(self.c.get("/api/recon/daily?days=31").status_code, 422)
+        self.assertEqual(self.c.get("/api/recon/daily?days=0").status_code, 422)
+        self.assertEqual(self.db.calls, [])
+
+    def test_recon_and_health(self):
+        r = self.c.get("/api/recon/daily?days=3")
+        self.assertEqual(r.json(), [{"recon_date": "2026-12-06", "official_minutes": 181072}])
+        self.assertEqual(self.db.calls[-1][1], (3,))
+        h = self.c.get("/api/health").json()
+        self.assertEqual(h["db"], "ok")
+        self.assertEqual(h["last_minute"], "2026-12-06T07:00:00+00:00")
+
+    def test_no_dsn_is_503(self):
+        api.app.dependency_overrides.clear()
+        import os
+
+        old = os.environ.pop("UPBIT_SERVE_DSN", None)
+        try:
+            self.assertEqual(self.c.get("/api/health").status_code, 503)
+        finally:
+            if old is not None:
+                os.environ["UPBIT_SERVE_DSN"] = old
+
+    def test_unreachable_db_is_503(self):
+        api.app.dependency_overrides.clear()
+        import os
+
+        old = os.environ.get("UPBIT_SERVE_DSN")
+        os.environ["UPBIT_SERVE_DSN"] = "postgresql://x@127.0.0.1:1/none"
+        try:
+            self.assertEqual(self.c.get("/api/markets").status_code, 503)
+        finally:
+            if old is None:
+                os.environ.pop("UPBIT_SERVE_DSN")
+            else:
+                os.environ["UPBIT_SERVE_DSN"] = old
+
+
+if __name__ == "__main__":
+    unittest.main()

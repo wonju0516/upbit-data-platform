@@ -1,0 +1,150 @@
+"""화면용 API: PostgreSQL serve_*만 읽어 코인 목록·1분 캔들·호가 요약·대사 결과를 준다 (07 5단계).
+
+Gold를 직접 읽지 않는다. 쓰기는 없다. 접속 정보는 환경 변수 UPBIT_SERVE_DSN.
+web/dist가 있으면 같은 서버가 화면 파일도 준다(별도 웹 서버 없음).
+숫자는 화면 표시용으로 float로 바꿔 준다. 정확한 값은 Gold에 있다.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Path as PathParam
+
+MARKET = r"^KRW-[A-Z0-9]+$"
+MAX_MINUTES = 1440
+MAX_DAYS = 30
+DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
+
+
+class Db:
+    """psycopg 연결을 감싼다. 테스트는 rows만 있는 가짜로 바꾼다."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def rows(self, sql: str, params: tuple = ()) -> list[dict]:
+        with self.conn.cursor() as cur:
+            cur.execute(sql, params)
+            names = [d[0] for d in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+def get_db():
+    import psycopg
+
+    dsn = os.environ.get("UPBIT_SERVE_DSN")
+    if not dsn:
+        raise HTTPException(503, "UPBIT_SERVE_DSN 없음")
+    try:
+        conn = psycopg.connect(dsn, connect_timeout=3)
+    except psycopg.OperationalError as e:
+        raise HTTPException(503, "DB에 접속할 수 없음") from e
+    with conn:
+        yield Db(conn)
+
+
+def plain(v):
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, (datetime, date)):
+        return v.isoformat()
+    return v
+
+
+def clean(rows: list[dict]) -> list[dict]:
+    return [{k: plain(v) for k, v in r.items()} for r in rows]
+
+
+app = FastAPI(title="upbit serve API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+MarketId = Annotated[str, PathParam(pattern=MARKET, max_length=20)]
+DbDep = Annotated[Db, Depends(get_db)]
+
+
+def known(db: Db, market: str) -> None:
+    if not db.rows("SELECT 1 FROM serve_market_current WHERE market = %s", (market,)):
+        raise HTTPException(404, f"모르는 마켓: {market}")
+
+
+@app.get("/api/health")
+def health(db: DbDep) -> dict:
+    r = db.rows(
+        "SELECT max(minute_start) AS last_minute, max(synced_at) AS last_synced_at"
+        " FROM serve_candle_1m"
+    )
+    return {"db": "ok", **clean(r)[0]}
+
+
+@app.get("/api/markets")
+def markets(db: DbDep) -> list[dict]:
+    """마켓 목록과 마지막 1분 캔들의 종가(현재가로 씀)·그 분·동기화 시각."""
+    return clean(
+        db.rows(
+            "SELECT m.market, m.korean_name, m.english_name, m.is_warning, m.caution_flags,"
+            " c.close, c.minute_start AS last_minute, c.synced_at"
+            " FROM serve_market_current m LEFT JOIN LATERAL ("
+            "  SELECT close, minute_start, synced_at FROM serve_candle_1m c"
+            "  WHERE c.market = m.market ORDER BY minute_start DESC LIMIT 1"
+            " ) c ON true ORDER BY m.market"
+        )
+    )
+
+
+def recent(db: Db, table: str, cols: str, market: str, minutes: int) -> list[dict]:
+    """그 마켓의 마지막 분부터 minutes분. 지금이 아니라 마지막 분 기준이라 멈춘 동안도 보인다."""
+    known(db, market)
+    return clean(
+        db.rows(
+            f"SELECT {cols} FROM {table} WHERE market = %s AND minute_start > ("
+            f" SELECT max(minute_start) FROM {table} WHERE market = %s"
+            ") - make_interval(mins => %s) ORDER BY minute_start",
+            (market, market, minutes),
+        )
+    )
+
+
+@app.get("/api/markets/{market}/candles")
+def candles(
+    market: MarketId,
+    db: DbDep,
+    minutes: Annotated[int, Query(ge=1, le=MAX_MINUTES)] = 120,
+) -> list[dict]:
+    cols = "minute_start, open, high, low, close, volume, trade_count, is_filled, has_gap"
+    return recent(db, "serve_candle_1m", cols, market, minutes)
+
+
+@app.get("/api/markets/{market}/orderbook")
+def orderbook(
+    market: MarketId,
+    db: DbDep,
+    minutes: Annotated[int, Query(ge=1, le=MAX_MINUTES)] = 60,
+) -> list[dict]:
+    cols = (
+        "minute_start, spread_bps_avg, imbalance_close, bid_size_l1_5_close,"
+        " ask_size_l1_5_close, snapshot_count, last_event_at"
+    )
+    return recent(db, "serve_orderbook_1m", cols, market, minutes)
+
+
+@app.get("/api/recon/daily")
+def recon_daily(db: DbDep, days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = 14) -> list[dict]:
+    return clean(
+        db.rows(
+            "SELECT recon_date, official_minutes, match_minutes, rounded_minutes, diff_minutes,"
+            " missing_minutes, gap_missing_minutes, min_hour_ratio, complete, checked_at"
+            " FROM serve_recon_daily ORDER BY recon_date DESC LIMIT %s",
+            (days,),
+        )
+    )
+
+
+if DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="web")

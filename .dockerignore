@@ -5,3 +5,5 @@
 !tools/*.py
 !pipelines/*.py
 !contracts/*.tsv
+!docker/serve/requirements.txt
+!api/schema.sql
