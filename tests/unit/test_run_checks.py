@@ -214,6 +214,29 @@ class BatchSafetyTest(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     self.assert_integer_memory(bad)
 
+    def test_compact_is_one_day_and_maintenance_jobs_need_explicit_scope(self):
+        a = SimpleNamespace(date="2026-12-03", partial=False, tables="", retain_hours=None)
+        self.assertIn("--from=2026-12-03", rc.job_args("compact", a))
+        r = rc.job_args("recompress", a)
+        self.assertIn("--action=recompress", r)
+        self.assertNotIn("--from=2026-12-03", r)
+        with self.assertRaises(ValueError):  # 표·보존 시간 없이 지우지 않는다
+            rc.job_args("vacuum", a)
+        a.tables = "bronze_orderbook_raw"
+        with self.assertRaises(ValueError):
+            rc.job_args("vacuum", a)
+        a.retain_hours = 0
+        v = rc.job_args("vacuum", a)
+        self.assertIn("--retain-hours=0", v)
+        self.assertIn("--tables=bronze_orderbook_raw", v)
+        cmd = rc.docker_cmd("C:\\repo", v)
+        self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
+
+    def test_vacuum_without_scope_refused_before_start(self):
+        with mock.patch.object(rc.mem_guard, "read_now") as read:
+            self.assertEqual(rc.main(["vacuum", "--date", "2026-12-03"]), rc.FAILED)
+            read.assert_not_called()
+
     def test_compact_waits_for_existing_utc_one_hour_cutoff(self):
         now = datetime(2026, 12, 3, 0, 59, tzinfo=timezone.utc)
         with self.assertRaises(ValueError):

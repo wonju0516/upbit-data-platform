@@ -97,15 +97,17 @@ def finished_before(day: str, now: datetime) -> date:
 
 def job_args(job: str, a) -> list[str]:
     """검사 이름 → 파이프라인 파일과 인자."""
-    if job == "compact":
+    if job in ("compact", "recompress", "vacuum"):
         before = date.fromisoformat(a.date) + timedelta(days=1)
-        return [
-            "/app/pipelines/compact.py",
-            f"--lake={LAKE}",
-            "--contracts=/contracts",
-            f"--before={before}",
-            "--verify",
-        ]
+        out = ["/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts"]
+        tables = [f"--tables={a.tables}"] if getattr(a, "tables", "") else []
+        if job == "compact":  # 일일 배치는 그날 하루만 (T-017: 전체 날짜를 다시 씀)
+            return out + [f"--before={before}", f"--from={a.date}", "--verify", *tables]
+        if job == "recompress":  # 손으로만: 그 날까지의 zstd 아닌 파일을 zstd로
+            return out + [f"--before={before}", "--action=recompress", "--verify", *tables]
+        if getattr(a, "retain_hours", None) is None or not tables:
+            raise ValueError("vacuum은 --tables와 --retain-hours가 필요합니다")
+        return out + ["--action=vacuum", f"--retain-hours={a.retain_hours}", *tables]
     if job == "recon_candles":
         return [
             "/app/pipelines/recon_candles.py",
@@ -242,6 +244,8 @@ def main_locked(argv: list[str] | None = None) -> int:
             "recon-cases",
             "compact",
             "recon_candles",
+            "recompress",
+            "vacuum",
         ],
     )
     ap.add_argument(
@@ -256,14 +260,18 @@ def main_locked(argv: list[str] | None = None) -> int:
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"
     )
     ap.add_argument("--stop-on-fail", action="store_true", help="첫 실패 뒤 다음 검사를 생략")
+    ap.add_argument("--tables", default="", help="compact·recompress·vacuum: 쉼표로 나눈 표 이름")
+    ap.add_argument("--retain-hours", type=int, help="vacuum: 남길 시간 (스트림을 멈춘 뒤에만 0)")
     a = ap.parse_args(argv)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
     from check_scope import finished_day, today_kst
 
     try:
-        if any(job in ("compact", "recon_candles") for job in a.jobs):
+        if any(job in ("compact", "recon_candles", "recompress") for job in a.jobs):
             finished_day(a.date, today_kst())
             finished_before(a.date, datetime.now(timezone.utc))
+        if "vacuum" in a.jobs:
+            job_args("vacuum", a)
     except ValueError as e:
         print("범위 오류:", e, file=sys.stderr)
         return FAILED
