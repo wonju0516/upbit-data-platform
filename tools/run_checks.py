@@ -48,6 +48,29 @@ SPARK = [
 ]
 OK, FAILED, LIMIT, GUARD_DIED, BUSY = 0, 1, 2, 3, 4
 DAILY_RETAIN_HOURS = 24  # 스트림 MERGE·배치가 읽는 버전보다 충분히 김. 장기 보관은 S3 백업(예정)
+# 도는 Gold 스트림과 같은 표에 MERGE해 지면 다시 해도 같은 결과(실패한 시도는 커밋 안 됨).
+# 12-06 실측: 12-05 다시 만들기 첫 시도가 ConcurrentAppendException, 두 번째 성공(T-018)
+RETRIES = {"gold_recompute": 3}
+RETRY_WAIT = 20
+
+
+def lost_to_stream(lines: list[str]) -> bool:
+    return any("ConcurrentAppendException" in x or "DELTA_CONCURRENT" in x for x in lines)
+
+
+def run_with_retry(job: str, cmd: list[str], log, guard, run=None, sleep=time.sleep):
+    """(rc, 줄, 감시 생존, 시도 수). 스트림에 진 gold_recompute만 다시 한다."""
+    run = run or run_job
+    most = RETRIES.get(job, 1)
+    for tries in range(1, most + 1):
+        rc, lines, alive = run(cmd, log, guard)
+        if rc == 0 or not alive or not lost_to_stream(lines) or tries == most:
+            return rc, lines, alive, tries
+        print(f"### {job} 스트림과 충돌, {RETRY_WAIT}초 뒤 다시 ({tries})", flush=True)
+        sleep(RETRY_WAIT)
+    raise AssertionError("도달하지 않음")
+
+
 LOCK = Path(__file__).resolve().parents[1] / "data/ops/run_checks.lock"
 
 
@@ -104,6 +127,11 @@ def job_args(job: str, a) -> list[str]:
         return [
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
             "--action=vacuum", f"--retain-hours={DAILY_RETAIN_HOURS}", "--tables=all",
+        ]  # fmt: skip
+    if job == "retention":  # 손으로만, 저장 앱을 멈춘 뒤(메타데이터 커밋이 스트림과 충돌, T-019)
+        return [
+            "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
+            "--action=retention", f"--retain-hours={DAILY_RETAIN_HOURS}", "--tables=all",
         ]  # fmt: skip
     if job in ("compact", "recompress", "vacuum"):
         before = date.fromisoformat(a.date) + timedelta(days=1)
@@ -267,6 +295,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "vacuum",
             "vacuum_daily",
             "gold_recompute",
+            "retention",
         ],
     )
     ap.add_argument(
@@ -334,12 +363,14 @@ def main_locked(argv: list[str] | None = None) -> int:
                 log.write(f"### {job} {time.strftime('%T')}\n")
                 print(f"### {job} 시작 {time.strftime('%T')}", flush=True)
                 t0 = time.time()
-                rc, lines, alive = run_job(docker_cmd(win_root, job_args(job, a)), log, guard)
+                cmd = docker_cmd(win_root, job_args(job, a))
+                rc, lines, alive, tries = run_with_retry(job, cmd, log, guard)
                 r = {
                     **summarize(lines),
                     "rc": rc,
                     "secs": round(time.time() - t0),
                     "guard_alive": alive,
+                    "tries": tries,
                 }
                 result["jobs"][job] = r
                 print(f"### {job} rc={rc} {r}", flush=True)

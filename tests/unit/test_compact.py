@@ -68,6 +68,18 @@ class CompactSafetyTest(unittest.TestCase):
         self.assertEqual(cp.own_versions(hist, 10, "OPTIMIZE"), [11])
         self.assertEqual(cp.own_versions(hist, 11, "OPTIMIZE"), [])
 
+    def test_retention_property_decides_vacuum(self):
+        prop = cp.RETENTION
+        self.assertFalse(cp.retention_ok({}, 24))  # 기본 7일이면 RETAIN 24가 무시된다
+        self.assertFalse(cp.retention_ok(None, 24))
+        self.assertFalse(cp.retention_ok({prop: "interval 7 days"}, 24))
+        self.assertTrue(cp.retention_ok({prop: "interval 24 hours"}, 24))
+        self.assertTrue(cp.retention_ok({prop: "INTERVAL  24 HOURS"}, 24))
+        self.assertTrue(cp.retention_ok({}, 0))  # RETAIN 0은 그대로 따름
+        self.assertIn("'interval 24 hours'", cp.retention_sql("hdfs://x/t", 24))
+        with self.assertRaises(ValueError):
+            cp.retention_value(0)
+
     def test_vacuum_sql(self):
         self.assertEqual(
             cp.vacuum_sql("hdfs://x/t", 0, True), "VACUUM delta.`hdfs://x/t` RETAIN 0 HOURS DRY RUN"

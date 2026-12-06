@@ -257,6 +257,42 @@ class BatchSafetyTest(unittest.TestCase):
         a.tables = "fact_orderbook_1m"
         self.assertIn("--tables=fact_orderbook_1m", rc.job_args("gold_recompute", a))
 
+    def test_retention_sets_same_hours_as_daily_vacuum(self):
+        a = SimpleNamespace(date="2026-12-06", partial=False)
+        r = rc.job_args("retention", a)
+        self.assertIn("--action=retention", r)
+        self.assertIn(f"--retain-hours={rc.DAILY_RETAIN_HOURS}", r)
+        self.assertIn("--tables=all", r)
+        self.assertEqual(
+            rc.docker_cmd("C:\\repo", r)[rc.docker_cmd("C:\\repo", r).index("-u") + 1], "spark"
+        )
+
+    def test_gold_recompute_retries_only_when_lost_to_stream(self):
+        lost = ["io.delta.exceptions.ConcurrentAppendException: [DELTA_CONCURRENT_APPEND...]"]
+        self.assertTrue(rc.lost_to_stream(lost))
+        self.assertFalse(rc.lost_to_stream(["java.lang.OutOfMemoryError: Java heap space"]))
+        self.assertEqual(rc.RETRIES.get("gold_recompute"), 3)
+        self.assertNotIn("compact", rc.RETRIES)  # 다시 쓰는 작업은 다시 하지 않는다
+
+    def test_retry_loop_stops_on_success_other_error_and_limit(self):
+        lost = (1, ["ConcurrentAppendException"], True)
+        ok = (0, [], True)
+
+        def go(job, results, waits):
+            it = iter(results)
+            r = rc.run_with_retry(job, [], None, None, lambda c, lg, g: next(it), waits.append)
+            return r[0], r[3]
+
+        waits = []
+        self.assertEqual(go("gold_recompute", [lost, ok], waits), (0, 2))  # 진 뒤 두 번째 성공
+        self.assertEqual(go("gold_recompute", [lost] * 5, waits), (1, 3))  # 세 번까지만
+        oom = (1, ["OutOfMemoryError"], True)
+        self.assertEqual(go("gold_recompute", [oom, ok], waits), (1, 1))  # 다른 오류는 그대로
+        self.assertEqual(go("compact", [lost, ok], waits), (1, 1))  # 다시 쓰는 작업은 안 함
+        dead = (1, ["ConcurrentAppendException"], False)
+        self.assertEqual(go("gold_recompute", [dead, ok], waits), (1, 1))  # 감시 죽으면 멈춤
+        self.assertEqual(waits, [rc.RETRY_WAIT] * 3)
+
     def test_vacuum_without_scope_refused_before_start(self):
         with mock.patch.object(rc.mem_guard, "read_now") as read:
             self.assertEqual(rc.main(["vacuum", "--date", "2026-12-03"]), rc.FAILED)

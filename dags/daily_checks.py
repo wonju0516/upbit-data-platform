@@ -11,7 +11,17 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
-JOBS = ("compact", "silver", "gold", "recon", "recon_candles", "contract", "vacuum_daily")
+# gold_recompute: 긴 공백 뒤 REST로 늦게 보충된 체결을 Gold에 반영한 뒤 검사한다(14 T-018)
+JOBS = (
+    "compact",
+    "silver",
+    "gold_recompute",
+    "gold",
+    "recon",
+    "recon_candles",
+    "contract",
+    "vacuum_daily",
+)
 SCHEDULE = "30 10 * * *"
 
 

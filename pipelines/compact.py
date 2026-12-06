@@ -88,6 +88,30 @@ def vacuum_sql(path: str, hours: int, dry: bool) -> str:
     return f"VACUUM delta.`{path}` RETAIN {hours} HOURS" + (" DRY RUN" if dry else "")
 
 
+RETENTION = "delta.deletedFileRetentionDuration"
+
+
+def retention_value(hours: int) -> str:
+    """이 Delta 버전은 VACUUM RETAIN(0 제외)을 무시하고 이 표 속성만 본다(14 T-019)."""
+    if hours <= 0:
+        raise ValueError("보존 속성은 1시간 이상")
+    return f"interval {hours} hours"
+
+
+def retention_ok(props: dict | None, hours: int) -> bool:
+    """RETAIN 0은 Delta가 그대로 따르므로 속성을 보지 않는다."""
+    if hours == 0:
+        return True
+    got = (props or {}).get(RETENTION, "")
+    return " ".join(got.lower().split()) == retention_value(hours)
+
+
+def retention_sql(path: str, hours: int) -> str:
+    return (
+        f"ALTER TABLE delta.`{path}` SET TBLPROPERTIES ('{RETENTION}' = '{retention_value(hours)}')"
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lake", required=True)
@@ -99,9 +123,10 @@ def main() -> int:
     ap.add_argument("--tables", default="", help="쉼표로 나눈 표 이름 (기본: 전부)")
     ap.add_argument(
         "--action",
-        choices=("optimize", "recompress", "vacuum"),
+        choices=("optimize", "recompress", "vacuum", "retention"),
         default="optimize",
-        help="recompress: zstd가 아닌 파일이 있는 날짜를 zstd로 다시 씀, vacuum: 안 쓰는 파일 삭제",
+        help="recompress: zstd 아닌 날짜를 zstd로, vacuum: 안 쓰는 파일 삭제, "
+        "retention: 보존 표 속성 설정(메타데이터 커밋이라 저장 앱을 멈추고)",
     )
     ap.add_argument("--retain-hours", type=int, help="vacuum 보존 시간 (vacuum이면 필수)")
     ap.add_argument(
@@ -109,8 +134,8 @@ def main() -> int:
     )
     a = ap.parse_args()
     only = set(filter(None, a.tables.split(","))) - {"all"}  # all: 표를 모두 고른다는 명시
-    if a.action == "vacuum" and (a.retain_hours is None or not a.tables):
-        ap.error("vacuum은 --retain-hours와 --tables가 필요합니다")
+    if a.action in ("vacuum", "retention") and (a.retain_hours is None or not a.tables):
+        ap.error("vacuum·retention은 --retain-hours와 --tables가 필요합니다")
 
     import silver_stream as ss  # pyspark가 필요해 단위 시험에서는 읽지 않는다
     from pyspark.sql import SparkSession
@@ -146,7 +171,8 @@ def main() -> int:
 
     bad = 0
     dic = ss.read_dictionary(a.contracts)
-    for name, part in vacuum_targets(dic) if a.action == "vacuum" else targets(dic):
+    whole = a.action in ("vacuum", "retention")
+    for name, part in vacuum_targets(dic) if whole else targets(dic):
         if only and name.split("/")[1] not in only:
             continue
         path = f"{a.lake}/delta/{name}"
@@ -165,7 +191,24 @@ def main() -> int:
         v0 = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
         t = time.time()
         row = {"table": name, "action": a.action, "where": where}
+        if a.action == "retention":
+            props = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"]
+            row["before"] = (props or {}).get(RETENTION)
+            row["set"] = not retention_ok(props, a.retain_hours)
+            if row["set"]:
+                spark.sql(retention_sql(path, a.retain_hours))
+            print(f"COMPACT {json.dumps(row)}", flush=True)
+            continue
         if a.action == "vacuum":
+            props = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"]
+            if not retention_ok(props, a.retain_hours):
+                # 속성이 다르면 RETAIN이 무시되어 0개를 지운 채 PASS로 보인다(12-06 실측)
+                print(
+                    f"보존 속성 {props.get(RETENTION) if props else None} ≠ "
+                    f"{a.retain_hours}시간: 저장 앱을 멈추고 --action=retention 먼저 ({name})"
+                )
+                bad += 1
+                continue
             if a.retain_hours < 168:  # Delta 기본 7일 보호. 우리는 디스크 때문에 짧게 둔다(C-023)
                 spark.conf.set("spark.databricks.delta.retentionDurationCheck.enabled", "false")
             row["files"] = spark.sql(vacuum_sql(path, a.retain_hours, True)).count()
