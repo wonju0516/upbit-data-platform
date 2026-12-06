@@ -118,7 +118,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 | `commit-msg` 훅 | 제목 형식 · type/scope 목록 · 72자 · 마침표 · 빈 줄 · 필수 트레일러 · sha256 형식 · `Run-Id`/`Invalidates`가 원장에 실재(인덱스 기준) · record 커밋에 코드 섞임 |
 | `pre-commit` 훅 | 5MB 초과 · 데이터·모델 바이너리 · 금지 경로(`data/`, `_private/`, `.env`) · 비밀값 모양 · `.ipynb` 출력 셀 · 원장 append-only |
 | CI | 위 검사 + 테스트를 다시 돌림. 실패하면 이슈를 자동으로 만듦 |
-| `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장과 09의 측정·06의 시험 연결 → push 안 한 커밋 메시지 |
+| `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장과 09의 측정·06의 시험 연결 → 웹(ESLint·Prettier·`tsc`·Vitest) → push 안 한 커밋 메시지 |
 
 - 훅 본체는 Python(`tools/`)이고 표준 라이브러리만 씁니다. `.githooks/`의 sh 파일이 Python을 부르고, Python이 없으면 최소 형식만 sh로 검사합니다.
 - 훅은 작업 트리가 아니라 **인덱스**(커밋될 내용)를 봅니다.
@@ -151,6 +151,8 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 - 패키지를 더하면 같은 커밋에서 환경 선언 파일을 고칩니다(`chore(env):`). 새 패키지는 묻고 더합니다.
 - 설치 파일은 공식 배포처에서만 받고, 받기 전에 이름·크기를 알리고, SHA256을 확인해 기록합니다.
 - 하드웨어 실측은 `env/hw-YYYYMMDD.md`로 남기고, 바뀌면 새 파일을 만듭니다.
+- 화면(`web/`)은 Node LTS(26)와 npm을 씁니다. 직접 의존성은 `--save-exact`로 고정하고 `web/package-lock.json`을 커밋합니다. 새 패키지는 `npm install --before=<오늘-14일>`로 2주 지난 판만 받고, `npm audit`에 걸리면 09 9-1절 CVE 기준대로 그 패키지만 수정판으로 올립니다. CI는 `npm ci`.
+- 프론트 검사 규칙(07 5단계): ESLint(`eslint.config.js`, React Hooks 규칙 포함) · Prettier(`.prettierrc`, 폭 100) · `tsc` strict · Vitest. 모두 `verify.sh` 5단계와 CI에서 돕니다. 계산은 컴포넌트와 나눈 순수 함수(`web/src/chart.ts`)에 두고 Vitest로 실패 경로까지 봅니다.
 - 원격 PC에서 긴 PowerShell은 스크립트 파일로 실행합니다. 공백이 있는 경로는 인자 하나의 문자열 안에서 따옴표로 감쌉니다.
 - 원격 PC의 push는 저장소 전용 deploy key로 합니다. 계정 전체 로그인을 원격 PC에 두지 않습니다.
 - 운영 PC에서 조사·부하·시험 스크립트나 `verify.sh`를 돌릴 때는 시작 전에 `python3 tools/work_mark.py start "누가: 무엇"`, 끝나면 `stop`을 합니다. 그동안 울린 경보에 "그때 작업"이 붙어 끊김·지연이 작업 때문인지 가릴 수 있습니다(09 경보 운영 규칙, M49).

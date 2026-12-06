@@ -16,28 +16,36 @@ fi
 fail=0
 step() { echo "== $1"; }
 
-step "1/5 린트 (ruff check)"
+step "1/6 린트 (ruff check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" check tools tests pipelines docker ingest dags || fail=1
+  "$RUFF" check tools tests pipelines docker ingest dags api || fail=1
 else
   echo "   ruff 없음: 건너뜀 (.venv에 env/requirements.txt 설치 전). CI에서는 실행됨"
 fi
 
-step "2/5 포맷 (ruff format --check)"
+step "2/6 포맷 (ruff format --check)"
 if [ -n "$RUFF" ]; then
-  "$RUFF" format --check tools tests pipelines docker ingest dags || fail=1
+  "$RUFF" format --check tools tests pipelines docker ingest dags api || fail=1
 else
   echo "   ruff 없음: 건너뜀"
 fi
 
-step "3/5 테스트"
+step "3/6 테스트"
 "$PY" -m unittest discover -s tests/unit || fail=1
 
-step "4/5 원장"
+step "4/6 원장"
 "$PY" tools/validate_ledger.py || fail=1
 "$PY" tools/check_records.py || fail=1
 
-step "5/5 커밋 메시지"
+step "5/6 웹 (ESLint · Prettier · tsc · Vitest, docs/RULES.md 5절)"
+if [ -d web/node_modules ] && command -v npm >/dev/null 2>&1; then
+  (cd web && npm run --silent lint && npm run --silent format:check \
+    && npm run --silent typecheck && npm run --silent test) || fail=1
+else
+  echo "   web/node_modules 없음: 건너뜀 (cd web && npm ci). CI에서는 실행됨"
+fi
+
+step "6/6 커밋 메시지"
 if [ -n "${VERIFY_RANGE:-}" ]; then
   RANGE="$VERIFY_RANGE"
 elif git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
