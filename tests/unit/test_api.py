@@ -27,6 +27,15 @@ class FakeDb:
             return [{"minute_start": T, "close": Decimal("140000000.5"), "volume": Decimal("1.25")}]
         if "FROM serve_recon_daily" in sql:
             return [{"recon_date": T.date(), "official_minutes": 181072}]
+        if "AS closes_60m" in sql:
+            return [
+                {
+                    "market": "KRW-BTC",
+                    "close": Decimal("2"),
+                    "notional_60m": None,
+                    "closes_60m": [Decimal("1.5"), Decimal("2")],
+                }
+            ]
         if "max(minute_start) AS last_minute" in sql:
             return [{"last_minute": T, "last_synced_at": T}]
         return []
@@ -76,6 +85,12 @@ class ApiTest(unittest.TestCase):
         h = self.c.get("/api/health").json()
         self.assertEqual(h["db"], "ok")
         self.assertEqual(h["last_minute"], "2026-12-06T07:00:00+00:00")
+
+    def test_markets_turn_close_list_into_floats(self):
+        row = self.c.get("/api/markets").json()[0]
+        self.assertEqual(row["closes_60m"], [1.5, 2.0])
+        self.assertIsNone(row["notional_60m"])
+        self.assertIn("interval '60 minutes'", self.db.calls[-1][0])
 
     def test_no_dsn_is_503(self):
         api.app.dependency_overrides.clear()

@@ -50,6 +50,8 @@ def get_db():
 
 
 def plain(v):
+    if isinstance(v, list):
+        return [plain(x) for x in v]
     if isinstance(v, Decimal):
         return float(v)
     if isinstance(v, (datetime, date)):
@@ -83,15 +85,22 @@ def health(db: DbDep) -> dict:
 
 @app.get("/api/markets")
 def markets(db: DbDep) -> list[dict]:
-    """마켓 목록과 마지막 1분 캔들의 종가(현재가로 씀)·그 분·동기화 시각."""
+    """마켓 목록, 마지막 1분 캔들의 종가(현재가로 씀)·그 분·동기화 시각,
+    마지막 분까지 60분의 거래대금 합과 1분 종가 목록(화면의 변동률·추세선)."""
     return clean(
         db.rows(
             "SELECT m.market, m.korean_name, m.english_name, m.is_warning, m.caution_flags,"
-            " c.close, c.minute_start AS last_minute, c.synced_at"
+            " c.close, c.minute_start AS last_minute, c.synced_at,"
+            " w.notional_60m, w.closes_60m"
             " FROM serve_market_current m LEFT JOIN LATERAL ("
             "  SELECT close, minute_start, synced_at FROM serve_candle_1m c"
             "  WHERE c.market = m.market ORDER BY minute_start DESC LIMIT 1"
-            " ) c ON true ORDER BY m.market"
+            " ) c ON true LEFT JOIN LATERAL ("
+            "  SELECT sum(notional) AS notional_60m,"
+            "   array_agg(close ORDER BY minute_start) AS closes_60m"
+            "  FROM serve_candle_1m w WHERE w.market = m.market"
+            "  AND w.minute_start > c.minute_start - interval '60 minutes'"
+            " ) w ON true ORDER BY m.market"
         )
     )
 
