@@ -234,7 +234,7 @@ class NamesTest(unittest.TestCase):
             made.add(f"upbit_recon_{key.removesuffix('_minutes')}_minutes")
         for name in ("live_datanodes", "under_replicated_blocks", "missing_blocks"):
             made.add(f"upbit_hdfs_{name}")
-        for name in ("corrupt_blocks", "capacity_bytes", "used_bytes", "files"):
+        for name in ("corrupt_blocks", "capacity_bytes", "used_bytes", "remaining_bytes", "files"):
             made.add(f"upbit_hdfs_{name}")
         if not ex:
             self.skipTest("confluent-kafka 없음")
@@ -251,7 +251,9 @@ class NamesTest(unittest.TestCase):
         )
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
-        self.assertEqual((len(rules), len(urgent)), (34, 12))
+        self.assertEqual(
+            (len(rules), len(urgent)), (36, 12)
+        )  # 12-06 HDFS 여유·대사 멈춤 일반 경보 2개
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 

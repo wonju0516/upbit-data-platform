@@ -250,6 +250,28 @@ groups:
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_disk_free_bytes / upbit_disk_total_bytes < 0.3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: hdfs_free
+        title: "HDFS 디스크 부족"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels: {severity: general}
+        annotations: {summary: "HDFS(Docker 내부 디스크) 여유가 20% 아래입니다", value: "{{ humanizePercentage $values.A.Value }} 남음 (기준: 20%)", impact: "디스크가 차면 Bronze·Silver·Gold 쓰기가 실패합니다. C: 디스크 경보와 따로 봅니다(2026-12-05 C:는 28% 남았는데 이쪽은 4%)", action: "compact 뒤 VACUUM을 했는지, snappy 파일이 생기지 않았는지 확인하세요(docs/14 T-017)"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_hdfs_remaining_bytes / upbit_hdfs_capacity_bytes < 0.2"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: recon_stale
+        title: "공식 캔들 대사 멈춤"
+        condition: C
+        noDataState: Alerting
+        execErrState: Error
+        for: 30m
+        labels: {severity: general}
+        annotations: {summary: "공식 캔들 대사 결과가 30시간 넘게 새로 나오지 않았습니다", value: "마지막 대사 {{ humanizeDuration $values.A.Value }} 전 (기준: 30시간)", impact: "대시보드의 공식 캔들 대사 표가 옛 날짜에 멈춰 있습니다", action: "Airflow 일일 배치(daily_checks)의 recon_candles 단계와 data/recon 폴더를 확인하세요"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "time() - upbit_recon_checked_at_seconds > 108000"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
   - orgId: 1
     name: urgent
     folder: upbit

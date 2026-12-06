@@ -400,6 +400,7 @@ class Exporter:
             ("CorruptBlocks", "corrupt_blocks"),
             ("CapacityTotal", "capacity_bytes"),
             ("CapacityUsed", "used_bytes"),
+            ("CapacityRemaining", "remaining_bytes"),  # 합/전체 비율은 한 디스크여도 맞음
             ("FilesTotal", "files"),
         ]:
             out.add(f"upbit_hdfs_{name}", b[key])
