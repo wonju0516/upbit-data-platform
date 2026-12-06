@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 
 CODEC = "zstd"  # docker/compose.yml 스트리밍 앱과 같은 값
 FLOOR = 20 << 30  # 쓰고 나서도 남겨 둘 실제 디스크 여유
+LAYERS = ("bronze", "silver", "gold")
 GROW = 1.5  # 합친 뒤 크기가 이 배수를 넘으면 압축이 바뀐 것으로 보고 실패
 
 
@@ -34,6 +35,11 @@ def targets(dic) -> list[tuple[str, str]]:
         if layer in ("bronze", "silver") and parts:
             out.append((f"{layer}/{table}", parts[0]))
     return out
+
+
+def vacuum_targets(dic) -> list[tuple[str, None]]:
+    """VACUUM 대상: 데이터 사전의 Bronze·Silver·Gold 표 전부(파티션 여부와 상관없음)."""
+    return [(f"{c[0]['layer']}/{t}", None) for t, c in dic.items() if c[0]["layer"] in LAYERS]
 
 
 def date_range(part: str, before: date, start: date | None) -> str:
@@ -94,8 +100,8 @@ def main() -> int:
         "--verify", action="store_true", help="합치기 전후의 건수와 모든 칸 해시를 비교"
     )
     a = ap.parse_args()
-    only = set(filter(None, a.tables.split(",")))
-    if a.action == "vacuum" and (a.retain_hours is None or not only):
+    only = set(filter(None, a.tables.split(","))) - {"all"}  # all: 표를 모두 고른다는 명시
+    if a.action == "vacuum" and (a.retain_hours is None or not a.tables):
         ap.error("vacuum은 --retain-hours와 --tables가 필요합니다")
 
     import silver_stream as ss  # pyspark가 필요해 단위 시험에서는 읽지 않는다
@@ -131,12 +137,15 @@ def main() -> int:
         return ok, {"need": need, "replication": rep, "free": free}
 
     bad = 0
-    for name, part in targets(ss.read_dictionary(a.contracts)):
+    dic = ss.read_dictionary(a.contracts)
+    for name, part in vacuum_targets(dic) if a.action == "vacuum" else targets(dic):
         if only and name.split("/")[1] not in only:
             continue
         path = f"{a.lake}/delta/{name}"
         fs = hpath(path).getFileSystem(hconf)
-        where = date_range(part, a.before, a.start)
+        if not fs.exists(hpath(f"{path}/_delta_log")):  # 사전에만 있고 아직 안 만든 표
+            continue
+        where = date_range(part, a.before, a.start) if part else "전체"
 
         def total(version=None, path=path, where=where):
             r = spark.read.format("delta")
@@ -149,7 +158,7 @@ def main() -> int:
         t = time.time()
         row = {"table": name, "action": a.action, "where": where}
         if a.action == "vacuum":
-            if a.retain_hours < 168:  # Delta 기본 7일 보호. 스트림을 멈춘 뒤에만 낮춘다
+            if a.retain_hours < 168:  # Delta 기본 7일 보호. 우리는 디스크 때문에 짧게 둔다(C-023)
                 spark.conf.set("spark.databricks.delta.retentionDurationCheck.enabled", "false")
             row["files"] = spark.sql(vacuum_sql(path, a.retain_hours, True)).count()
             spark.sql(vacuum_sql(path, a.retain_hours, False))

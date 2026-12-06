@@ -47,6 +47,7 @@ SPARK = [
     "--conf=spark.sql.session.timeZone=Asia/Seoul",
 ]
 OK, FAILED, LIMIT, GUARD_DIED, BUSY = 0, 1, 2, 3, 4
+DAILY_RETAIN_HOURS = 24  # 스트림 MERGE·배치가 읽는 버전보다 충분히 김. 장기 보관은 S3 백업(예정)
 LOCK = Path(__file__).resolve().parents[1] / "data/ops/run_checks.lock"
 
 
@@ -97,6 +98,13 @@ def finished_before(day: str, now: datetime) -> date:
 
 def job_args(job: str, a) -> list[str]:
     """검사 이름 → 파이프라인 파일과 인자."""
+    if (
+        job == "vacuum_daily"
+    ):  # 일일 배치 마지막: 모든 표의 24시간 지난 옛 파일 삭제(사용자 확정 12-06)
+        return [
+            "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
+            "--action=vacuum", f"--retain-hours={DAILY_RETAIN_HOURS}", "--tables=all",
+        ]  # fmt: skip
     if job in ("compact", "recompress", "vacuum"):
         before = date.fromisoformat(a.date) + timedelta(days=1)
         out = ["/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts"]
@@ -248,6 +256,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "recon_candles",
             "recompress",
             "vacuum",
+            "vacuum_daily",
         ],
     )
     ap.add_argument(

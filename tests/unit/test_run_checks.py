@@ -15,6 +15,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import run_checks as rc  # noqa: E402
 
+# 실제 잠금(data/ops/run_checks.lock)을 쓰지 않는다: 운영 배치가 돌 때도 시험이 맞게 돈다(13 C-018)
+rc.LOCK = Path(tempfile.mkdtemp()) / "run_checks.lock"
+
 
 class RunChecksTest(unittest.TestCase):
     def test_command_is_argument_list_without_shell_quotes(self):
@@ -233,6 +236,13 @@ class BatchSafetyTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
         self.assertIn("--master=local[1]", rc.docker_cmd("C:\\repo", r))
         self.assertIn("--master=local[2]", rc.docker_cmd("C:\\repo", rc.job_args("compact", a)))
+
+    def test_daily_vacuum_keeps_24_hours_for_all_tables(self):
+        a = SimpleNamespace(date="2026-12-03", partial=False)
+        v = rc.job_args("vacuum_daily", a)
+        self.assertIn("--retain-hours=24", v)
+        self.assertIn("--tables=all", v)
+        self.assertIn("--action=vacuum", v)
 
     def test_vacuum_without_scope_refused_before_start(self):
         with mock.patch.object(rc.mem_guard, "read_now") as read:

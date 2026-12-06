@@ -11,7 +11,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
-JOBS = ("compact", "silver", "gold", "recon", "recon_candles", "contract")
+JOBS = ("compact", "silver", "gold", "recon", "recon_candles", "contract", "vacuum_daily")
 SCHEDULE = "30 10 * * *"
 
 

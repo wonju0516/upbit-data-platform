@@ -51,6 +51,18 @@ class CompactSafetyTest(unittest.TestCase):
         self.assertTrue(ok)  # 42G + 20G <= 86.5G
         self.assertFalse(cp.room(0, 0, 1, 3)[0])  # 노드 수를 못 읽어도 0으로 나누지 않음
 
+    def test_vacuum_targets_include_gold_without_partition(self):
+        dic = {
+            "bronze_trade_raw": [{"layer": "bronze", "column": "ingest_date", "key": "P"}],
+            "fact_candle_1m": [{"layer": "gold", "column": "x", "key": "-"}],
+            "serve_x": [{"layer": "serve", "column": "x", "key": "-"}],
+        }
+        self.assertEqual(
+            cp.vacuum_targets(dic),
+            [("bronze/bronze_trade_raw", None), ("gold/fact_candle_1m", None)],
+        )
+        self.assertEqual(cp.targets(dic), [("bronze/bronze_trade_raw", "ingest_date")])
+
     def test_vacuum_sql(self):
         self.assertEqual(
             cp.vacuum_sql("hdfs://x/t", 0, True), "VACUUM delta.`hdfs://x/t` RETAIN 0 HOURS DRY RUN"

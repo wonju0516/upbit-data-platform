@@ -19,7 +19,7 @@ class DailyPlanTest(unittest.TestCase):
         plan = dc.daily_plan(datetime(2026, 12, 3, 1, 30, tzinfo=timezone.utc))
         self.assertEqual(
             tuple(x[0] for x in plan),
-            ("compact", "silver", "gold", "recon", "recon_candles", "contract"),
+            ("compact", "silver", "gold", "recon", "recon_candles", "contract", "vacuum_daily"),
         )
         self.assertEqual(tuple(x[1] for x in plan), (None, *dc.JOBS[:-1]))
         self.assertEqual({x[2] for x in plan}, {"2026-12-02"})

@@ -12,7 +12,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
-JOBS = frozenset(("compact", "silver", "gold", "recon", "recon_candles", "contract"))
+JOBS = frozenset(
+    ("compact", "silver", "gold", "recon", "recon_candles", "contract", "vacuum_daily")
+)
 ROOT = Path(__file__).resolve().parents[1]
 
 
