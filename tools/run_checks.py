@@ -342,7 +342,7 @@ def main_locked(argv: list[str] | None = None) -> int:
     win_root = subprocess.run(
         ["wslpath", "-w", str(Path.cwd())], capture_output=True, text=True, check=True
     ).stdout.strip()
-    work_mark.start(work_mark.DEFAULT, f"Codex: 검사 {' '.join(a.jobs)} ({a.date})")
+    work_mark.start(work_mark.DEFAULT, f"실행기: 검사 {' '.join(a.jobs)} ({a.date})")
     guard = None
     result = {"date": a.date, "jobs": {}, "start": time.strftime("%F %T")}
     code = OK
