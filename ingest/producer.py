@@ -710,7 +710,8 @@ class Collector:
             return True
         except asyncio.TimeoutError:
             return False
-        except Exception:  # noqa: BLE001 - 이미 닫힌 연결
+        except Exception as e:  # noqa: BLE001 - 이미 닫힌 연결 등. 이유를 남긴다(14 T-006)
+            log(f"ping 확인 못 함: {type(e).__name__}: {e}")
             return None
 
     def on_message(self, kind: str, cid: str, raw: bytes) -> None:

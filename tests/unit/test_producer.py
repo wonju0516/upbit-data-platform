@@ -337,5 +337,40 @@ class ReplayKeepsFileUntilAckedTest(unittest.TestCase):
             self.assertEqual(len(list(Path(d).glob("*.sending"))), 0)  # 다 받은 뒤 지움
 
 
+class PongReasonTest(unittest.TestCase):
+    """ping 확인이 예외로 비면 이유를 로그에 남긴다 (14 T-006)."""
+
+    def test_exception_reason_is_logged(self):
+        class Closed:
+            async def ping(self):
+                raise RuntimeError("connection closed 1006")
+
+        seen = []
+        old = pr.log
+        pr.log = lambda *a: seen.append(" ".join(map(str, a)))
+        try:
+            got = asyncio.run(pr.Collector._pong(None, Closed()))
+        finally:
+            pr.log = old
+        self.assertIsNone(got)
+        self.assertTrue(any("RuntimeError" in x and "1006" in x for x in seen), seen)
+
+    def test_timeout_is_false_not_none(self):
+        class Slow:
+            async def ping(self):
+                return asyncio.get_running_loop().create_future()  # 응답 없음
+
+        old = pr.asyncio.wait_for
+
+        async def fast(w, timeout):
+            raise asyncio.TimeoutError
+
+        pr.asyncio.wait_for = fast
+        try:
+            self.assertIs(asyncio.run(pr.Collector._pong(None, Slow())), False)
+        finally:
+            pr.asyncio.wait_for = old
+
+
 if __name__ == "__main__":
     unittest.main()
