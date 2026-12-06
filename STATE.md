@@ -25,7 +25,7 @@
 | 2 Prometheus + Grafana | P2 | 진행 중 | 07 문서 2단계 | 09 M36 (Discord 연결 남음) |
 | 3 Silver | P3 | 완료 | 하루치 검사 통과, 하루 연속 실행 | 이슈 #12, 09 M55 |
 | 4 Gold + 대사 | P4 | 진행 중 | Gold는 완료(#13), `recon_*` 표·Airflow 남음 | 이슈 #13, 09 M55 |
-| 5 PostgreSQL → API → 웹 | P5 | 미착수 | | |
+| 5 PostgreSQL → API → 웹 | P5 | 진행 중 | 07 5단계, T08 | 코드·PC 임시 DB 시험 끝(09 M63), 노트북 배포 남음 |
 | 6 2주 연속 운영 | P6 | 미착수 | 06 문서 3-0절 판정 | |
 | 7 ML 확인 | P7 | 미착수 | | |
 | 8 문서 정리, 종료 | P8 | 미착수 | | |
@@ -38,6 +38,7 @@
 - **12-06 일일 배치(12-07 10:30 KST 뒤):** compact → silver → gold_recompute(12-06 00:00~01:30 UTC 보충분 반영, T-018) → gold → recon → recon_candles → contract → vacuum_daily. Airflow 반영 전이면 `run_checks.py --date 2026-12-06`로 손으로
 - **12-05 공식 캔들 빠진 분 88:** 원인 모름. REST 보충이 덜 받은 것인지 대조
 - **열린 질문 #2(반올림):** 12-04 254분·12-05 1,543분으로 늘어 REST 보충분과 관계를 확인한 뒤 결정
+- **5단계 배포(12-07, 노트북 켠 뒤):** 노트북에 PostgreSQL 16.16(고정 digest)·`api` 컨테이너(화면 포함, Nginx 없음), PC에 `upbit-serve-sync:local` 상시 복사(먼저 메모리 예산 확인, 시험 최대 969MiB), M63을 16.16으로 다시 확인, T08(PostgreSQL 장애). 메모리 상한은 시험의 256MiB가 빠듯해 다시 정함
 - **노트북(12-07):** Grafana 규칙(hdfs_free·recon_stale·끊김 문구), Airflow DAG 파일 갱신(`vacuum_daily`·`gold_recompute`, 코드는 `6648b45`)
 - 성능 실측(1GB/10GB 배치 시간·셔플·P95/P99·자원)과 15 성능·16 신뢰성·17 데이터 품질 문서
 
@@ -82,6 +83,7 @@
 
 | 날짜 | 결정 | 근거 |
 |---|---|---|
+| 2026-12-06 | **제안**(사용자 "정할 것만 정해서 진행"): 5단계 화면 — 목록·120분 캔들(SVG)·호가 요약·늦음 표시·대사 14일, Nginx 없이 FastAPI가 화면도 줌, 프론트 검사 ESLint·Prettier·tsc·Vitest, 복사는 운영 스트림과 따로 도는 `serve_sync`(60초·최근 30분), 대사는 recon JSON에서, 분 표 30일 보관 | 09 "5단계 화면", M63 |
 | 2026-12-06 | **확정(사용자)**: Delta 옛 파일은 매일 VACUUM으로 지운다(제안 보존 24시간, Gold처럼 자주 다시 쓰는 표도 포함). time travel은 짧게 두고 장기 보관은 나중에 S3 백업으로 한다. 운영 재개(12-06 10:30, 사용자 "자동으로 다 승인") | 09 M61·M62, 13 C-023 |
 | 2026-12-06 | **제안**: 일일 배치에 silver 다음 `gold_recompute`를 넣어 늦은 REST 보충을 Gold에 반영(스트림에 지면 20초 뒤 세 번까지). 빼려면 `dags/daily_checks.py` JOBS에서 지움 | 14 T-018 |
 | 2026-12-06 | VACUUM 보존은 표 속성 `delta.deletedFileRetentionDuration`=24시간으로 둠(사용자 승인 "잠깐 멈추고 적용", 저장 앱 76초 멈춤) | 14 T-019 |
@@ -142,6 +144,7 @@
 
 ## 최근 변경
 
+- 2026-12-06 · Claude · 5단계 화면 코드와 시험: `api/`(FastAPI·schema.sql), `pipelines/serve_sync.py`(Gold → PostgreSQL upsert), `web/`(React), verify.sh·CI 웹 검사. PC 임시 PostgreSQL로 하루 437,760분 24.8초, 다시 보내도 중복 0, 60초 반복 7~9초, 복사 컨테이너 최대 969MiB, 브라우저에서 화면 확인 · 09 M63, "5단계 화면"(제안). npm 감사의 간접 의존성 2개(cross-spawn·minimatch)를 보안 수정판으로. **못 한 것**: 노트북 고정판 PostgreSQL 16.16은 PC에서 받지 못해 17.11로 시험(14 T-021), 노트북 배포·T08
 - 2026-12-06 · Claude · 사용자 요청 점검: 수집기에 T-006·T-015 수정이 배포된 것을 컨테이너 코드로 확인해 14 상태를 해결로, 열린 질문 #5 지움, 노트북 오프라인(모니터링·알림 꺼짐)을 T-020으로, 실행기 작업 표시가 늘 "Codex"이던 것을 고침. CI 4번 성공, 메모리 커밋 80%, Docker 내부 여유 599G, Gold 지연 9분 → 2분으로 따라잡는 중 · 13 C-025
 - 2026-12-06 · Claude · 기록한 실수 고침: 저장 앱을 76초 멈추고 19개 표에 VACUUM 보존 속성 24시간 → 다시 돌린 매일 VACUUM이 Gold 74.45→2.20GB, HDFS 사용 408.1→189.9GB, Docker 내부 여유 600G. VACUUM은 속성이 다르면 실패하게(0개 삭제가 PASS로 안 보이게), 일일 배치에 gold_recompute(스트림에 지면 세 번까지)를 넣음(`6648b45`) · 09 M62, 14 T-018·T-019 해결, 13 C-024
 - 2026-12-06 · Claude · 운영 재개(10:30) 뒤 12-02~12-05 배치 수동 실행: compact 검증이 동시 스트림 MERGE를 차이로 세던 결함 고침(`f41bb0f`), 늦은 REST 보충(체결 4,642,688건) 때문에 Gold 12-04 캔들 20,813분이 빠진 것을 `gold_recompute`(`269ba38`)로 다시 만들어 0으로(gold·recon PASS), 공식 캔들은 반올림 차이만 남음. 첫 매일 VACUUM은 Delta가 `RETAIN 24 HOURS`를 무시해 0개 삭제 · 09 M62, 14 T-018·T-019, 13 C-023·C-024. **잘못한 것**: 매일 VACUUM이 실제로 지우는지 확인하지 않고 "Gold 약 200GB 회수 예상"이라 말함, record 커밋 메시지 형식을 두 번째에 맞춤

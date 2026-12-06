@@ -33,7 +33,8 @@ upbit-data-platform/
 ├── dags/                  Airflow 일일 배치 (예정)
 ├── dashboards/            Grafana 대시보드 JSON
 ├── docker/                Docker Compose (예정)
-├── api/ web/             FastAPI, React (예정, 07 문서 5단계)
+├── api/                   FastAPI 조회 API(app.py)와 serve_* 표 정의(schema.sql)
+├── web/                   React 화면(Vite). 검사는 verify.sh 5단계
 ├── features/ ml/ serving/ ML 단계 (예정)
 ├── notes/                 사람이 읽는 측정 요약 (원장 run_id를 적음)
 ├── data/                  수집 원본·산출물 (git 밖)
