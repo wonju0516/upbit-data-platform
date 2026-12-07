@@ -272,11 +272,23 @@ class NamesTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("disableResolveMessage: true", text)
-        self.assertIn('[alertname, "=", "수집 연결 끊겼다 다시 붙음"]], group_by', text)
+        events = "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"
+        self.assertIn(f'"{events}"]], group_by', text)
         rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
             encoding="utf-8"
         )
         self.assertIn('title: "수집 연결 끊겼다 다시 붙음"', rules)  # 이름을 바꾸면 경로도 함께
+
+    def test_repeat_intervals(self):
+        """일반 경보는 하루 1번, 긴급은 1시간마다 다시 보낸다 (09 M89)."""
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/notify.yml").read_text(
+            encoding="utf-8"
+        )
+        top = text[text.index("policies:") : text.index("routes:")]
+        self.assertIn("repeat_interval: 24h", top)
+        urgent = [ln for ln in text.splitlines() if "receiver: urgent" in ln]
+        self.assertEqual(len(urgent), 1)
+        self.assertIn("repeat_interval: 1h", urgent[0])
 
     def test_reconnect_and_lag_rules(self):
         """끊김은 10초에 바로, 다시 붙으면 원인·판정과 함께, 지연은 오래 크면 알린다 (09 M49)."""
@@ -286,12 +298,20 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         rules = {k: v.replace('\\"', '"') for k, v in rules.items()}
         work = "* on() group_left(work) upbit_work_info"
-        self.assertIn("upbit_ingest_silence_seconds > 10", rules["ingest-silence"])
+        # 수집기는 10초에 다시 연결한다. Discord는 30초 넘게 다시 못 붙을 때만 (09 M89)
+        self.assertIn("upbit_ingest_silence_seconds > 30", rules["ingest-silence"])
+        self.assertNotIn("> 10", rules["ingest-silence"])
         self.assertNotIn("> 60", rules["ingest-silence"])
         gap = rules["ingest-reconnect"]
         self.assertIn("increase(upbit_ingest_gap_events_total[3m]) > 0", gap)
         self.assertIn("group_left(at, gap_s, reason, side, backfilled, failed)", gap)
         self.assertIn("upbit_ingest_last_gap_info", gap)
+        # 30초 넘음 · 우리 쪽 · 보충 실패만 보낸다. 정보 없이 보내는 대체 식은 없다 (09 M89)
+        self.assertIn('upbit_ingest_last_gap_info{side="LOCAL"}', gap)
+        self.assertIn('{gap_s=~"([3-9][0-9]|[1-9][0-9][0-9]+)[.][0-9]"}', gap)
+        self.assertIn('{failed!~"0|-"}', gap)
+        self.assertNotIn("or on(type) (increase(", gap)
+        self.assertEqual(gap.count("group_left(at, gap_s"), gap.count('{side="LOCAL"}'))
         # 같은 순간 노트북(PC 밖)도 끊겼는지 붙인다 (09 M54)
         self.assertIn("group_left(outside)", gap)
         self.assertIn("upbit_watch_gap_events_total", gap)

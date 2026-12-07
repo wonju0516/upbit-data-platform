@@ -30,7 +30,7 @@ contactPoints:
           use_discord_username: true
           title: '{{ template "upbit.title" . }}'
           message: '{{ template "upbit.message" . }}'
-  # 이미 끝난 일을 알리는 경보(끊겼다 다시 붙음)는 "해결"을 따로 보내지 않는다. 끊김 1번에 메시지 1개
+  # 이미 끝난 일을 알리는 경보(끊겼다 다시 붙음·격리·스트리밍 앱 재시작)는 "해결"을 따로 보내지 않는다. 끊김 1번에 메시지 1개
   - orgId: 1
     name: general-event
     receivers:
@@ -59,8 +59,8 @@ policies:
     group_by: [alertname, type]
     group_wait: 10s
     group_interval: 5m
-    # 같은 경보는 1시간에 1번
-    repeat_interval: 1h
+    # 같은 일반 경보는 하루에 1번(디스크처럼 오래 가는 경보가 매시간 다시 오지 않게, 09 M89). 긴급은 1시간
+    repeat_interval: 24h
     routes:
-      - {receiver: general-event, object_matchers: [[alertname, "=", "수집 연결 끊겼다 다시 붙음"]], group_by: [alertname, type], repeat_interval: 1h}
+      - {receiver: general-event, object_matchers: [[alertname, "=~", "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"]], group_by: [alertname, type], repeat_interval: 24h}
       - {receiver: urgent, object_matchers: [[severity, "=", urgent]], group_by: [alertname, type], repeat_interval: 1h}

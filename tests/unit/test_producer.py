@@ -466,5 +466,40 @@ class PongReasonTest(unittest.TestCase):
             pr.asyncio.wait_for = old
 
 
+class PongTest(unittest.TestCase):
+    def test_server_close_during_silence_is_raised(self):
+        """침묵 중 ping 때 서버가 이미 1001로 닫았으면 예외를 올려 SERVER_CLOSE로(14 T-025)."""
+        from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
+        from websockets.frames import Close
+
+        class Ws:
+            async def ping(self):
+                c = Close(1001, "going away")
+                raise ConnectionClosedOK(c, c, True)  # 받은 뒤 보냄(운영 로그와 같음)
+
+        with self.assertRaises(ConnectionClosed) as cm:
+            asyncio.run(pr.Collector._pong(None, Ws()))
+        self.assertIsNotNone(cm.exception.rcvd)  # 호출한 곳이 rcvd로 SERVER_CLOSE를 고름
+
+    def test_no_pong_in_time_is_false(self):
+        class Ws:
+            async def ping(self):
+                return asyncio.get_running_loop().create_future()  # 응답이 오지 않음
+
+        async def run():
+            orig = asyncio.wait_for
+
+            async def fast(aw, timeout):
+                return await orig(aw, 0.01)
+
+            asyncio.wait_for = fast
+            try:
+                return await pr.Collector._pong(None, Ws())
+            finally:
+                asyncio.wait_for = orig
+
+        self.assertIs(asyncio.run(run()), False)
+
+
 if __name__ == "__main__":
     unittest.main()

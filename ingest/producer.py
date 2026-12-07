@@ -789,13 +789,19 @@ class Collector:
 
     async def _pong(self, ws) -> bool | None:
         """침묵 중 WebSocket ping을 보내 3초 안에 응답이 오는지 본다."""
+        from websockets.exceptions import ConnectionClosed
+
         try:
             waiter = await ws.ping()
             await asyncio.wait_for(waiter, timeout=3)
             return True
         except asyncio.TimeoutError:
             return False
-        except Exception as e:  # noqa: BLE001 - 이미 닫힌 연결 등. 이유를 남긴다(14 T-006)
+        except ConnectionClosed:
+            # 침묵 중 서버가 이미 닫음(받은 1001 going away 등) → 호출한 곳이 SERVER_CLOSE로 기록.
+            # 전에는 "ping 확인 못 함"으로 pong=None이 되어 판정이 UNKNOWN으로 남았다(14 T-025)
+            raise
+        except Exception as e:  # noqa: BLE001 - 그 밖의 예외는 이유를 남긴다(14 T-006)
             log(f"ping 확인 못 함: {type(e).__name__}: {e}")
             return None
 
