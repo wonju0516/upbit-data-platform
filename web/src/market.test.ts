@@ -56,11 +56,11 @@ describe("parseSettings", () => {
   });
   it("keeps valid values and drops bad or repeated markets", () => {
     const s = parseSettings(
-      '{"colors":"us","accent":"#5eead4","refreshSec":10,"favorites":["KRW-BTC","btc","KRW-BTC",3,"KRW-ETH"]}',
+      '{"colors":"us","accent":"#3ddbb0","refreshSec":10,"favorites":["KRW-BTC","btc","KRW-BTC",3,"KRW-ETH"]}',
     );
     expect(s).toEqual({
       colors: "us",
-      accent: "#5eead4",
+      accent: "#3ddbb0",
       refreshSec: 10,
       favorites: ["KRW-BTC", "KRW-ETH"],
     });
@@ -69,8 +69,10 @@ describe("parseSettings", () => {
 
 describe("toneColors and favorites", () => {
   it("swaps up and down colors", () => {
-    expect(toneColors("kr")).toEqual({ up: "#ff8a78", down: "#7aa2ff" });
-    expect(toneColors("us")).toEqual({ up: "#7aa2ff", down: "#ff8a78" });
+    const kr = toneColors("kr");
+    const us = toneColors("us");
+    expect([kr.up, kr.down]).toEqual(["#ff8d9b", "#7ea2ff"]);
+    expect([us.up, us.down, us.upBg, us.downBg]).toEqual([kr.down, kr.up, kr.downBg, kr.upBg]);
   });
   it("toggles a market in and out", () => {
     expect(toggleFavorite(["KRW-BTC"], "KRW-ETH")).toEqual(["KRW-BTC", "KRW-ETH"]);
@@ -83,6 +85,8 @@ describe("parseHash", () => {
     for (const r of [
       { page: "overview" },
       { page: "markets" },
+      { page: "markets", q: "비트" },
+      { page: "markets", fav: true },
       { page: "settings" },
       { page: "market", market: "KRW-BTC" },
     ] as const) {
@@ -94,5 +98,6 @@ describe("parseHash", () => {
     expect(parseHash("#/market/krw-btc")).toEqual({ page: "overview" });
     expect(parseHash("#/market/KRW-BTC/../x")).toEqual({ page: "overview" });
     expect(parseHash("#/nope")).toEqual({ page: "overview" });
+    expect(parseHash("#/markets?f=x&q=%20")).toEqual({ page: "markets" });
   });
 });

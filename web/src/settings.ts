@@ -1,6 +1,8 @@
 // 화면 설정(브라우저 localStorage). 잘못된 값은 기본값으로 바꾼다.
 
-export const ACCENTS = ["#7cc4ff", "#8ea2ff", "#5eead4", "#ffb86b"] as const;
+/** 시안의 포인트 색(파랑·보라·민트·주황). 첫 값이면 시안 토큰을 그대로 쓴다. */
+export const ACCENTS = ["#5b8cff", "#8b8bff", "#3ddbb0", "#f6b84e"] as const;
+export const ACCENT_NAMES = ["파랑", "보라", "민트", "주황"] as const;
 export const REFRESH = [10, 30, 60] as const;
 
 export type Settings = {
@@ -41,12 +43,19 @@ export function parseSettings(raw: string | null): Settings {
   };
 }
 
-const RED = "#ff8a78";
-const BLUE = "#7aa2ff";
+// 시안 토큰(--up·--upbg, --dn·--dnbg)
+const RED = { fg: "#ff8d9b", bg: "rgba(255,125,141,.14)" };
+const BLUE = { fg: "#7ea2ff", bg: "rgba(91,140,255,.17)" };
 
-/** 상승·하락 색. 설정에서 반대로 바꿀 수 있다. */
-export function toneColors(colors: Settings["colors"]): { up: string; down: string } {
-  return colors === "kr" ? { up: RED, down: BLUE } : { up: BLUE, down: RED };
+/** 상승·하락 색과 옅은 배경. 설정에서 반대로 바꿀 수 있다. */
+export function toneColors(colors: Settings["colors"]): {
+  up: string;
+  upBg: string;
+  down: string;
+  downBg: string;
+} {
+  const [u, d] = colors === "kr" ? [RED, BLUE] : [BLUE, RED];
+  return { up: u.fg, upBg: u.bg, down: d.fg, downBg: d.bg };
 }
 
 export function toggleFavorite(favs: string[], market: string): string[] {

@@ -62,3 +62,73 @@ export type Row = Market & { pct: number | null };
 export function withChange(markets: Market[]): Row[] {
   return markets.map((m) => ({ ...m, pct: changePct(m.closes_60m) }));
 }
+
+/** 시장 폭: 60분 변동 방향별 마켓 수. */
+export function breadth(rows: Row[]): { up: number; flat: number; down: number } {
+  const out = { up: 0, flat: 0, down: 0 };
+  for (const r of rows) out[direction(r.pct)] += 1;
+  return out;
+}
+
+/** 60분 변동 분포. 급등·급락은 ±5% 이상, 상승·하락은 그 안쪽. */
+export function moveBuckets(rows: Row[]): {
+  surge: number;
+  up: number;
+  down: number;
+  plunge: number;
+} {
+  const out = { surge: 0, up: 0, down: 0, plunge: 0 };
+  for (const r of rows) {
+    const d = direction(r.pct);
+    if (d === "up") out[(r.pct ?? 0) >= 5 ? "surge" : "up"] += 1;
+    else if (d === "down") out[(r.pct ?? 0) <= -5 ? "plunge" : "down"] += 1;
+  }
+  return out;
+}
+
+/** 분마다 "그 분 종가가 60분 첫 종가보다 높은 마켓 수". 종가 배열은 끝(마지막 분)에 맞춘다. */
+export function upCountSeries(rows: Row[]): number[] {
+  const n = Math.max(0, ...rows.map((r) => r.closes_60m?.length ?? 0));
+  const out = new Array<number>(n).fill(0);
+  for (const r of rows) {
+    const c = r.closes_60m ?? [];
+    const first = c.find((v) => v != null && Number.isFinite(v));
+    if (first == null) continue;
+    const off = n - c.length;
+    c.forEach((v, i) => {
+      if (v != null && v > first) out[off + i] += 1;
+    });
+  }
+  return out;
+}
+
+/** 거래대금 상위 n개와 그 n개 합에서의 비중(0~1). */
+export function topShare(rows: Row[], n: number): { row: Row; share: number }[] {
+  const top = [...rows]
+    .filter((r) => (r.notional_60m ?? 0) > 0)
+    .sort((a, b) => (b.notional_60m ?? 0) - (a.notional_60m ?? 0))
+    .slice(0, n);
+  const sum = top.reduce((a, r) => a + (r.notional_60m ?? 0), 0);
+  return top.map((row) => ({ row, share: sum ? (row.notional_60m ?? 0) / sum : 0 }));
+}
+
+/** 거래가 많은 마켓(거래대금 상위 pool개) 가운데 스프레드가 낮은 n개. */
+export function lowSpread(rows: Row[], pool: number, n: number): Row[] {
+  return [...rows]
+    .filter((r) => r.spread_bps != null && (r.notional_60m ?? 0) > 0)
+    .sort((a, b) => (b.notional_60m ?? 0) - (a.notional_60m ?? 0))
+    .slice(0, pool)
+    .sort((a, b) => (a.spread_bps ?? 0) - (b.spread_bps ?? 0))
+    .slice(0, n);
+}
+
+/** 호가 불균형(분 끝)과 1~5호가 잔량 중 많은 쪽을 한 문장으로. 둘이 엇갈리면 "지만". */
+export function bookSentence(imb: number, bid: number, ask: number): string {
+  const v = `${imb >= 0 ? "+" : ""}${imb.toFixed(3)}`;
+  const side = bid >= ask ? "매수" : "매도";
+  const agree = imb >= 0 === bid >= ask;
+  const head = imb >= 0 ? "0을 넘" : "0보다 낮";
+  return agree
+    ? `호가 불균형은 ${v}로 ${head}고, 1~5호가 잔량도 ${side} 쪽이 더 많아요.`
+    : `호가 불균형은 ${v}로 ${head}지만, 1~5호가 잔량은 ${side} 쪽이 더 많아요.`;
+}

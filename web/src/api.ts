@@ -14,6 +14,10 @@ export type Market = {
   notional_60m: number | null;
   /** 마지막 분까지 60분의 1분 종가(오래된 것부터) */
   closes_60m: number[] | null;
+  /** 마지막 호가 분의 1분 평균 스프레드(bps) */
+  spread_bps: number | null;
+  /** 그 60분 전 스프레드(bps) */
+  spread_bps_60m_ago: number | null;
 };
 
 export type OrderbookMinute = {

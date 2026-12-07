@@ -34,6 +34,8 @@ class FakeDb:
                     "close": Decimal("2"),
                     "notional_60m": None,
                     "closes_60m": [Decimal("1.5"), Decimal("2")],
+                    "spread_bps": 2.5,
+                    "spread_bps_60m_ago": None,
                 }
             ]
         if "max(minute_start) AS last_minute" in sql:
@@ -91,6 +93,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(row["closes_60m"], [1.5, 2.0])
         self.assertIsNone(row["notional_60m"])
         self.assertIn("interval '60 minutes'", self.db.calls[-1][0])
+
+    def test_markets_carry_last_spread_and_hour_ago(self):
+        row = self.c.get("/api/markets").json()[0]
+        self.assertEqual((row["spread_bps"], row["spread_bps_60m_ago"]), (2.5, None))
+        sql = self.db.calls[-1][0]
+        self.assertIn("FROM serve_orderbook_1m o", sql)
+        self.assertIn("o.minute_start - interval '60 minutes'", sql)
 
     def test_no_dsn_is_503(self):
         api.app.dependency_overrides.clear()

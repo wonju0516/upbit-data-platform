@@ -1,93 +1,189 @@
 import { useState } from "react";
 import { type Candle, formatPrice, kst, niceTicks, priceRange, scaleY } from "./chart";
+import { formatKrwShort } from "./market";
 
-const W = 720;
-const H = 260;
-const AXIS = 64;
+const W = 1000;
+const H = 300;
+const VH = 60;
 
-export function CandleChart({ candles }: { candles: Candle[] }) {
+/** 1분 캔들 + 거래량 막대 + 오른쪽 가격 눈금 + 올리면 그 분 값(시안 Nb-Detail). */
+export function CandleChart({ candles, height = H }: { candles: Candle[]; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
   if (candles.length === 0) return <p className="empty">이 구간에 캔들이 없습니다.</p>;
   const range = priceRange(candles);
-  const plotW = W - AXIS;
-  const step = plotW / candles.length;
-  const body = Math.max(1, Math.min(8, step * 0.6));
-  const y = (v: number) => scaleY(v, range, H);
+  const step = W / candles.length;
+  const body = Math.max(1.5, Math.min(9, step * 0.6));
+  const y = (v: number) => scaleY(v, range, height);
+  const maxVol = Math.max(1e-12, ...candles.map((c) => c.notional ?? c.volume * c.close));
   const h = hover == null ? null : candles[hover];
+  const ticks = niceTicks(range[0], range[1], 6);
+  const xs = [0, 0.25, 0.5, 0.75, 1].map((f) =>
+    Math.min(candles.length - 1, Math.round(f * (candles.length - 1))),
+  );
+  const left = hover == null ? 0 : ((hover + 0.5) / candles.length) * 100;
 
   return (
-    <figure className="chart">
-      <svg
-        viewBox={`0 0 ${W} ${H + 20}`}
-        role="img"
-        aria-label="1분 캔들 차트"
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          const x = ((e.clientX - box.left) / box.width) * W;
-          const i = Math.floor(x / step);
-          setHover(i >= 0 && i < candles.length ? i : null);
-        }}
-      >
-        {niceTicks(range[0], range[1]).map((t) => (
-          <g key={t}>
-            <line className="grid" x1={0} x2={plotW} y1={y(t)} y2={y(t)} />
-            <text className="tick" x={plotW + 6} y={y(t) + 4}>
+    <div className="candle">
+      <div className="candle-plot">
+        <div
+          className="candle-area"
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            const i = Math.floor(((e.clientX - box.left) / box.width) * candles.length);
+            setHover(i >= 0 && i < candles.length ? i : null);
+          }}
+        >
+          <svg
+            viewBox={`0 0 ${W} ${height}`}
+            preserveAspectRatio="none"
+            style={{ width: "100%", height, display: "block" }}
+            role="img"
+            aria-label="1분 캔들 차트"
+          >
+            {ticks.map((t) => (
+              <line
+                key={t}
+                x1={0}
+                x2={W}
+                y1={y(t)}
+                y2={y(t)}
+                stroke="rgba(170,190,255,0.08)"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <g className="reveal">
+              {candles.map((c, i) => {
+                const x = i * step + step / 2;
+                if (c.is_filled) {
+                  // 체결 없는 분: 앞 종가로 채운 흐린 가로선
+                  return (
+                    <line
+                      key={c.minute_start}
+                      x1={x - body / 2}
+                      x2={x + body / 2}
+                      y1={y(c.close)}
+                      y2={y(c.close)}
+                      stroke="var(--muted)"
+                      strokeOpacity=".5"
+                      strokeWidth="1.5"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                }
+                const up = c.close >= c.open;
+                const color = up ? "var(--up)" : "var(--dn)";
+                const top = y(Math.max(c.open, c.close));
+                return (
+                  <g key={c.minute_start}>
+                    <line
+                      x1={x}
+                      x2={x}
+                      y1={y(c.high)}
+                      y2={y(c.low)}
+                      stroke={color}
+                      strokeWidth="1.2"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <rect
+                      x={x - body / 2}
+                      y={top}
+                      width={body}
+                      height={Math.max(1.5, y(Math.min(c.open, c.close)) - top)}
+                      fill={color}
+                      rx="1"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+            {hover != null && (
+              <line
+                x1={hover * step + step / 2}
+                x2={hover * step + step / 2}
+                y1={0}
+                y2={height}
+                stroke="rgba(170,190,255,.35)"
+                strokeDasharray="3 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+          <svg
+            viewBox={`0 0 ${W} ${VH}`}
+            preserveAspectRatio="none"
+            className="vol"
+            aria-hidden="true"
+          >
+            <g className="growY">
+              {candles.map((c, i) => {
+                const v = c.notional ?? c.volume * c.close;
+                const bh = (v / maxVol) * (VH - 4);
+                return (
+                  <rect
+                    key={c.minute_start}
+                    x={i * step + (step - body) / 2}
+                    y={VH - bh}
+                    width={body}
+                    height={bh}
+                    fill={c.close >= c.open ? "var(--up)" : "var(--dn)"}
+                    fillOpacity=".4"
+                  />
+                );
+              })}
+            </g>
+          </svg>
+          {h && (
+            <div
+              className="tip glass"
+              style={left > 60 ? { right: `${100 - left + 2}%` } : { left: `${left + 2}%` }}
+              role="status"
+            >
+              <b>{kst(h.minute_start)}</b>
+              <dl>
+                <dt>시가</dt>
+                <dd>{formatPrice(h.open)}</dd>
+                <dt>고가</dt>
+                <dd>{formatPrice(h.high)}</dd>
+                <dt>저가</dt>
+                <dd>{formatPrice(h.low)}</dd>
+                <dt>종가</dt>
+                <dd>{formatPrice(h.close)}</dd>
+                <dt>거래대금</dt>
+                <dd>{formatKrwShort(h.notional)}원</dd>
+              </dl>
+              {h.is_filled && <small>체결 없음(앞 종가로 채움)</small>}
+              {h.has_gap && <small>수집 공백 포함</small>}
+            </div>
+          )}
+        </div>
+        <div className="mut y-axis" style={{ height }} aria-hidden="true">
+          {ticks.map((t) => (
+            <span key={t} style={{ top: `${(y(t) / height) * 100}%` }}>
               {formatPrice(t)}
-            </text>
-          </g>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="mut x-axis">
+        {xs.map((i, k) => (
+          <span key={k}>{kst(candles[i].minute_start).slice(k === 0 ? 0 : -5)}</span>
         ))}
-        <g className="reveal">
-          {candles.map((c, i) => {
-            const x = i * step + step / 2;
-            const up = c.close >= c.open;
-            const top = y(Math.max(c.open, c.close));
-            return (
-              <g
-                key={c.minute_start}
-                className={up ? "up" : "down"}
-                opacity={c.is_filled ? 0.35 : 1}
-              >
-                <line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} />
-                <rect
-                  x={x - body / 2}
-                  y={top}
-                  width={body}
-                  height={Math.max(1, y(Math.min(c.open, c.close)) - top)}
-                  rx={1}
-                />
-              </g>
-            );
-          })}
-        </g>
-        {hover != null && (
-          <line
-            className="cross"
-            x1={hover * step + step / 2}
-            x2={hover * step + step / 2}
-            y1={0}
-            y2={H}
-          />
-        )}
-        <text className="tick" x={0} y={H + 16}>
-          {kst(candles[0].minute_start)}
-        </text>
-        <text className="tick" x={plotW} y={H + 16} textAnchor="end">
-          {kst(candles[candles.length - 1].minute_start)}
-        </text>
-      </svg>
-      <figcaption>
-        {h ? (
-          <>
-            {kst(h.minute_start)} · 시 {formatPrice(h.open)} · 고 {formatPrice(h.high)} · 저{" "}
-            {formatPrice(h.low)} · 종 {formatPrice(h.close)} · 체결 {h.trade_count}건
-            {h.is_filled && " · 체결 없음(앞 종가로 채움)"}
-            {h.has_gap && " · 수집 공백 포함"}
-          </>
-        ) : (
-          "차트 위에 올리면 그 분의 값이 보입니다. 흐린 캔들은 체결이 없던 분입니다."
-        )}
-      </figcaption>
-    </figure>
+      </div>
+      <div className="lgd">
+        <span>
+          <i style={{ background: "var(--up)" }} />
+          상승 캔들
+        </span>
+        <span>
+          <i style={{ background: "var(--dn)" }} />
+          하락 캔들
+        </span>
+        <span>
+          <i style={{ background: "var(--muted)", borderRadius: 2, height: 2, width: 10 }} />
+          체결 없는 분
+        </span>
+      </div>
+    </div>
   );
 }

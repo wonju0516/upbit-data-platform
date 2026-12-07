@@ -86,12 +86,13 @@ def health(db: DbDep) -> dict:
 @app.get("/api/markets")
 def markets(db: DbDep) -> list[dict]:
     """마켓 목록, 마지막 1분 캔들의 종가(현재가로 씀)·그 분·동기화 시각,
-    마지막 분까지 60분의 거래대금 합과 1분 종가 목록(화면의 변동률·추세선)."""
+    마지막 분까지 60분의 거래대금 합과 1분 종가 목록(화면의 변동률·추세선),
+    마지막 호가 분의 스프레드와 그 60분 전 스프레드(화면의 스프레드 칸·낮은 마켓)."""
     return clean(
         db.rows(
             "SELECT m.market, m.korean_name, m.english_name, m.is_warning, m.caution_flags,"
             " c.close, c.minute_start AS last_minute, c.synced_at,"
-            " w.notional_60m, w.closes_60m"
+            " w.notional_60m, w.closes_60m, o.spread_bps, p.spread_bps_60m_ago"
             " FROM serve_market_current m LEFT JOIN LATERAL ("
             "  SELECT close, minute_start, synced_at FROM serve_candle_1m c"
             "  WHERE c.market = m.market ORDER BY minute_start DESC LIMIT 1"
@@ -100,7 +101,15 @@ def markets(db: DbDep) -> list[dict]:
             "   array_agg(close ORDER BY minute_start) AS closes_60m"
             "  FROM serve_candle_1m w WHERE w.market = m.market"
             "  AND w.minute_start > c.minute_start - interval '60 minutes'"
-            " ) w ON true ORDER BY m.market"
+            " ) w ON true LEFT JOIN LATERAL ("
+            "  SELECT spread_bps_avg AS spread_bps, minute_start FROM serve_orderbook_1m o"
+            "  WHERE o.market = m.market ORDER BY minute_start DESC LIMIT 1"
+            " ) o ON true LEFT JOIN LATERAL ("
+            "  SELECT spread_bps_avg AS spread_bps_60m_ago FROM serve_orderbook_1m q"
+            "  WHERE q.market = m.market"
+            "  AND q.minute_start <= o.minute_start - interval '60 minutes'"
+            "  ORDER BY minute_start DESC LIMIT 1"
+            " ) p ON true ORDER BY m.market"
         )
     )
 
@@ -124,7 +133,7 @@ def candles(
     db: DbDep,
     minutes: Annotated[int, Query(ge=1, le=MAX_MINUTES)] = 120,
 ) -> list[dict]:
-    cols = "minute_start, open, high, low, close, volume, trade_count, is_filled, has_gap"
+    cols = "minute_start, open, high, low, close, volume, notional, trade_count, is_filled, has_gap"
     return recent(db, "serve_candle_1m", cols, market, minutes)
 
 

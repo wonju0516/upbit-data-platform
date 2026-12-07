@@ -8,6 +8,7 @@ const c = (low: number, high: number): Candle => ({
   low,
   close: high,
   volume: 1,
+  notional: high,
   trade_count: 1,
   is_filled: false,
   has_gap: false,

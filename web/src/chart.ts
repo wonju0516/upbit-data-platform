@@ -7,6 +7,8 @@ export type Candle = {
   low: number;
   close: number;
   volume: number;
+  /** 그 분 거래대금(원) */
+  notional: number;
   trade_count: number;
   is_filled: boolean;
   has_gap: boolean;

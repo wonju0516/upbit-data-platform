@@ -1,18 +1,26 @@
-import { useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import type { Shared } from "./App";
-import { formatPrice } from "./chart";
-import { direction, formatKrwShort, type Row, withChange } from "./market";
+import { formatPrice, kst } from "./chart";
+import { breadth, direction, formatKrwShort, type Row, withChange } from "./market";
 import { href } from "./route";
-import { Card, Change, Spark, Star } from "./ui";
+import { Card, Change, Flash, Icon, MarketName, Seg, Spark, Star } from "./ui";
 
 type Filter = "all" | "up" | "down" | "warn" | "fav";
-type Sort = "value" | "move" | "name";
-const PAGE = 20;
+type Sort = "value" | "move" | "name" | "spread";
+const PAGE = 16;
+const MIN_VALUE = 1e8;
+const SORTS: [Sort, string][] = [
+  ["value", "거래대금순"],
+  ["move", "변동순"],
+  ["spread", "스프레드 낮은순"],
+  ["name", "이름순"],
+];
 
-export function Markets(s: Shared) {
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+export function Markets(s: Shared & { q?: string; fav?: true }) {
+  const [q, setQ] = useState(s.q ?? "");
+  const [filter, setFilter] = useState<Filter>(s.fav ? "fav" : "all");
   const [sort, setSort] = useState<Sort>("value");
+  const [bigOnly, setBigOnly] = useState(false);
   const [page, setPage] = useState(0);
   const rows = useMemo(() => withChange(s.markets), [s.markets]);
   const favs = s.settings.favorites;
@@ -23,16 +31,13 @@ export function Markets(s: Shared) {
     warn: (r) => r.is_warning,
     fav: (r) => favs.includes(r.market),
   };
-  const chips: [Filter, string][] = [
-    ["all", "전체"],
-    ["up", "상승"],
-    ["down", "하락"],
-    ["warn", "유의"],
-    ["fav", "관심"],
-  ];
+  const b = breadth(rows);
+  const warn = rows.filter(test.warn).length;
+  const pctOf = (n: number) => Math.round((n / Math.max(1, rows.length)) * 100);
   const k = q.trim();
   const shown = rows
     .filter(test[filter])
+    .filter((r) => !bigOnly || (r.notional_60m ?? 0) >= MIN_VALUE)
     .filter(
       (r) =>
         !k ||
@@ -40,144 +45,230 @@ export function Markets(s: Shared) {
         r.korean_name.includes(k) ||
         r.english_name.toLowerCase().includes(k.toLowerCase()),
     )
-    .sort((a, b) =>
+    .sort((a, c) =>
       sort === "name"
-        ? a.korean_name.localeCompare(b.korean_name, "ko")
+        ? a.korean_name.localeCompare(c.korean_name, "ko")
         : sort === "move"
-          ? Math.abs(b.pct ?? 0) - Math.abs(a.pct ?? 0)
-          : (b.notional_60m ?? 0) - (a.notional_60m ?? 0),
+          ? Math.abs(c.pct ?? 0) - Math.abs(a.pct ?? 0)
+          : sort === "spread"
+            ? (a.spread_bps ?? Infinity) - (c.spread_bps ?? Infinity)
+            : (c.notional_60m ?? 0) - (a.notional_60m ?? 0),
     );
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const p = Math.min(page, pages - 1);
   const slice = shown.slice(p * PAGE, p * PAGE + PAGE);
-  const maxValue = Math.max(1, ...shown.map((r) => r.notional_60m ?? 0));
-  const reset = () => setPage(0);
+  // 막대는 전체 마켓 기준(시안 문구)
+  const maxValue = Math.max(1, ...rows.map((r) => r.notional_60m ?? 0));
+  const lastMin = rows.reduce<string | null>(
+    (a, r) => (r.last_minute && (!a || r.last_minute > a) ? r.last_minute : a),
+    null,
+  );
+  const pick = (f: Filter) => {
+    setFilter(filter === f && f !== "all" ? "all" : f);
+    setPage(0);
+  };
+  const kpi = (
+    f: Filter,
+    icon: Parameters<typeof Icon>[0]["name"],
+    label: string,
+    value: number,
+    chip: ReactNode,
+    d: number,
+  ) => (
+    <button
+      type="button"
+      className={`glass stat rise lift kpi${filter === f ? " picked" : ""}`}
+      style={{ "--d": `${d}s` } as CSSProperties}
+      aria-pressed={filter === f}
+      onClick={() => pick(f)}
+    >
+      <div className="lbl">
+        <Icon name={icon} size={16} />
+        {label}
+      </div>
+      <div className="stat-row">
+        <span className="v">{value}</span>
+        {chip}
+      </div>
+    </button>
+  );
 
   return (
     <>
-      <header className="page-head rise">
+      <div className="head rise">
         <div>
-          <p className="sub">KRW 전체 마켓</p>
-          <h1>마켓 목록</h1>
-        </div>
-        <label className="search">
-          <input
-            type="search"
-            aria-label="마켓 검색"
-            placeholder="마켓·이름 검색 (예: KRW-BTC, 비트)"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              reset();
-            }}
-          />
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-4-4" />
-          </svg>
-        </label>
-      </header>
-
-      <div className="toolbar rise" style={{ animationDelay: "0.08s" }}>
-        <div className="chips" role="group" aria-label="마켓 거르기">
-          {chips.map(([f, label]) => (
-            <button
-              type="button"
-              key={f}
-              aria-pressed={filter === f}
-              onClick={() => {
-                setFilter(f);
-                reset();
-              }}
-            >
-              {label}
-              <span className="num n">{rows.filter(test[f]).length}</span>
-            </button>
-          ))}
-        </div>
-        <div className="seg" role="group" aria-label="정렬">
-          {(
-            [
-              ["value", "거래대금순"],
-              ["move", "변동순"],
-              ["name", "이름순"],
-            ] as [Sort, string][]
-          ).map(([v, label]) => (
-            <button type="button" key={v} aria-pressed={sort === v} onClick={() => setSort(v)}>
-              {label}
-            </button>
-          ))}
+          <h1>{filter === "fav" ? "관심 마켓" : "마켓"}</h1>
+          <p className="sub">
+            행을 누르면 <b>분봉과 호가</b>를 볼 수 있어요. 막대는 전체 마켓 기준이라 비트코인이 가득
+            차요.
+          </p>
         </div>
       </div>
 
-      <Card delay={0.16}>
-        <div className="table-scroll">
-          <div className="table all">
-            <div className="thead">
-              <span />
-              <span>마켓</span>
-              <span className="r">현재가 (원)</span>
-              <span className="r">60분 변동</span>
-              <span>60분 거래대금</span>
-              <span>추세</span>
-            </div>
-            {slice.map((r, i) => (
-              <a
-                key={r.market}
-                className="trow rowh rise"
-                style={{ animationDelay: `${0.2 + i * 0.03}s` }}
-                href={href({ page: "market", market: r.market })}
-              >
-                <Star
-                  on={favs.includes(r.market)}
-                  market={r.market}
-                  onToggle={() => s.toggleFav(r.market)}
-                />
-                <span className="mk">
-                  <span className="name">
-                    {r.korean_name}
-                    {r.is_warning && <em className="warn">유의</em>}
-                  </span>
-                  <span className="sub">{r.market}</span>
-                </span>
-                <span className="num r">{formatPrice(r.close)}</span>
-                <span className="r strong">
-                  <Change pct={r.pct} />
-                </span>
-                <span className="bar-cell">
-                  <span className="bar">
-                    <span
-                      className="growX"
-                      style={{ width: `${((r.notional_60m ?? 0) / maxValue) * 100}%` }}
-                    />
-                  </span>
-                  <span className="num val">{formatKrwShort(r.notional_60m)}</span>
-                </span>
-                <Spark values={r.closes_60m} pct={r.pct} />
-              </a>
+      <div className="kpis">
+        {kpi(
+          "all",
+          "chart",
+          "전체 마켓",
+          rows.length,
+          <span className="chip fl">KRW 마켓</span>,
+          0.05,
+        )}
+        {kpi("up", "up", "상승", b.up, <span className="chip up">▲ {pctOf(b.up)}%</span>, 0.1)}
+        {kpi(
+          "down",
+          "down",
+          "하락",
+          b.down,
+          <span className="chip dn">▼ {pctOf(b.down)}%</span>,
+          0.15,
+        )}
+        {kpi(
+          "warn",
+          "star",
+          "유의 종목",
+          warn,
+          <span className="chip wn">주의해서 보세요</span>,
+          0.2,
+        )}
+      </div>
+
+      <div className="glass toolbar rise" style={{ "--d": ".22s" } as CSSProperties}>
+        <label className="pill field-search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            aria-label="마켓 검색"
+            placeholder="이름 또는 코드로 검색"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(0);
+            }}
+          />
+        </label>
+        <Seg
+          label="마켓 거르기"
+          value={filter === "up" || filter === "down" ? ("" as Filter) : filter}
+          options={[
+            ["all", `전체 ${rows.length}`],
+            ["fav", `관심 ${rows.filter(test.fav).length}`],
+            ["warn", `유의 ${warn}`],
+          ]}
+          onChange={pick}
+        />
+        <div className="sp" />
+        <button
+          type="button"
+          className={`btn toggle${bigOnly ? " on" : ""}`}
+          aria-pressed={bigOnly}
+          onClick={() => {
+            setBigOnly(!bigOnly);
+            setPage(0);
+          }}
+        >
+          거래대금 1억원 이상
+        </button>
+        <label className="btn select">
+          <span className="sr-only">정렬</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
+            {SORTS.map(([v, label]) => (
+              <option key={v} value={v}>
+                정렬 · {label}
+              </option>
             ))}
-            {slice.length === 0 && <p className="empty">맞는 마켓이 없습니다.</p>}
-          </div>
+          </select>
+          <Icon name="chev" size={14} />
+        </label>
+      </div>
+
+      <Card delay={0.28}>
+        <div className="table-scroll">
+          <table className="mk-table">
+            <thead>
+              <tr>
+                <th aria-label="관심" />
+                <th>마켓</th>
+                <th className="r">현재가 (원)</th>
+                <th className="r">60분 변동</th>
+                <th>60분 거래대금 (전체 마켓 기준)</th>
+                <th className="r">스프레드</th>
+                <th>추세</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slice.map((r, i) => (
+                <tr
+                  key={r.market}
+                  className="rw rise"
+                  style={{ "--d": `${0.3 + i * 0.03}s` } as CSSProperties}
+                  onClick={() =>
+                    (window.location.hash = href({ page: "market", market: r.market }))
+                  }
+                >
+                  <td className="star-cell">
+                    <Star
+                      on={favs.includes(r.market)}
+                      market={r.market}
+                      onToggle={() => s.toggleFav(r.market)}
+                    />
+                  </td>
+                  <td>
+                    <a href={href({ page: "market", market: r.market })} className="row-link">
+                      <MarketName market={r.market} name={r.korean_name} warning={r.is_warning} />
+                    </a>
+                  </td>
+                  <td className="r">
+                    <Flash value={r.close}>{formatPrice(r.close)}</Flash>
+                  </td>
+                  <td className="r">
+                    <Change pct={r.pct} />
+                  </td>
+                  <td>
+                    <div className="bar-cell wide">
+                      <div className="bar">
+                        <i
+                          className="growX"
+                          style={
+                            {
+                              "--d": `${0.34 + i * 0.03}s`,
+                              width: `${((r.notional_60m ?? 0) / maxValue) * 100}%`,
+                              background: "linear-gradient(90deg,var(--c1),var(--c2))",
+                            } as CSSProperties
+                          }
+                        />
+                      </div>
+                      <span className="bar-val">{formatKrwShort(r.notional_60m)}</span>
+                    </div>
+                  </td>
+                  <td className="r mut">
+                    {r.spread_bps != null ? `${r.spread_bps.toFixed(2)} bps` : "-"}
+                  </td>
+                  <td>
+                    <Spark values={r.closes_60m} pct={r.pct} w={100} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {slice.length === 0 && <p className="empty">맞는 마켓이 없습니다.</p>}
         </div>
         <div className="pager">
-          <span className="sub num">
-            {shown.length ? `${p * PAGE + 1}–${Math.min(shown.length, (p + 1) * PAGE)}` : 0} /{" "}
-            {shown.length}개
+          <span className="mut">
+            {shown.length}개 중{" "}
+            {shown.length ? `${p * PAGE + 1}–${Math.min(shown.length, (p + 1) * PAGE)}` : 0} ·{" "}
+            {kst(lastMin)} 기준
           </span>
-          <div className="seg">
-            <button type="button" disabled={p === 0} onClick={() => setPage(p - 1)}>
+          <div className="pager-btns">
+            <button type="button" className="btn" disabled={p === 0} onClick={() => setPage(p - 1)}>
               이전
             </button>
-            <button type="button" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>
+            <button
+              type="button"
+              className="btn"
+              disabled={p >= pages - 1}
+              onClick={() => setPage(p + 1)}
+            >
               다음
             </button>
           </div>
