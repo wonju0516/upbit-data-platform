@@ -42,6 +42,8 @@
   4. **Kafka UI 도입 끝(M85)**: Tailscale 기기에서 PC 주소 9103. 읽기 전용
   4-1. T-025 배포 끝(M91). 다음 SILENCE 끊김이 SERVER_CLOSE·UPBIT로 적히는지, 하루 Discord 전송 수가 줄었는지 확인(M89)
   4-2. **노트북 API 교체(사용자 실행)**: 노트북 WSL `/opt/upbit`에서 laptop.yml 첫 줄의 compose 명령에 `up -d --no-deps serve-api`. 새 이미지·`web/dist`는 이미 있음(이전은 `before-live` 태그·`backup/live-20261207`). 뒤에 브라우저에서 현재가 초 단위 갱신 확인(M90)
+  4-4. **Spark worker 3대(계획, 미적용)**: 09 서버 배치는 node 3개(DataNode + worker + executor)를 붙일 계획이고(M33·M34) 부하 없는 시험만 함(M40). 운영은 worker 2. 붙이려면 부하 시험과 PC 메모리 확인(커밋 80%대) 뒤
+  4-5. **T-011(Windows-WSL 연결)**: 12-07 밤 가장 심하게 재발. 다시 보내기로 넘길 뿐 원인 모름. 후보: 웹 검사를 WSL 안 node로(설치 승인 필요)
   4-3. **수집기 2대(사용자 결정)**: 업비트가 연결을 하나씩 따로 닫아(M89) 2벌이면 호가·현재가 빈칸이 대부분 메워질 것(계산). 하려면 11 M-003(producer-a만 Silver에)과 공백 기록의 뜻(두 수집기가 함께 빈 시간만 공백)을 바꾸고, silver_check 균형식·recon 완전성·exporter(producer-a 상태 파일)를 고친 뒤 시험 경로에서 중복 제거를 확인
   5. 12-08 10:30 일일 배치에서 `compact_gold`(Gold 그날 칸 합치기)·VACUUM 뒤 Gold 크기 확인(M79)
 - **12-07 끝남(사용자 승인 '배포하고 gold 해결'):** T-024 수집기 배포(M78), Gold 삭제 벡터 운영 적용(M79), 노트북 DAG에 `compact_gold` 반영. **확인할 것**: ① 12-08 10:30 일일 배치에서 `compact_gold`가 12-07 칸의 작은 파일을 합치는지·VACUUM 뒤 Gold 크기 ② 자릿수 긴 수량이 든 실제 끊김 보충에서 `rest_backfill_check` PASS ③ 12-07 공식 캔들 대사에서 배포(05:01 UTC) 뒤 반올림 차이 0
