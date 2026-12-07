@@ -111,9 +111,7 @@ else:
     with DAG(
         dag_id="upbit_daily_checks",
         schedule=CronDataIntervalTimetable(SCHEDULE, timezone="Asia/Seoul"),
-        start_date=pendulum.datetime(
-            *FIRST_INTERVAL_START.timetuple()[:5], tz="Asia/Seoul"
-        ),
+        start_date=pendulum.datetime(*FIRST_INTERVAL_START.timetuple()[:5], tz="Asia/Seoul"),
         catchup=True,
         max_active_runs=1,
         max_active_tasks=1,
