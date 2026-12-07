@@ -251,6 +251,42 @@ services:
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
 
+  # 화면용 복사(07 5단계, 09 "5단계 화면"): Gold 최근 30분을 60초마다 노트북 PostgreSQL에 upsert.
+  # 운영 스트림과 따로 돌아 노트북이 꺼져도 스트림은 멈추지 않는다. 접속 정보는 git 밖 ../data/ops/serve.env
+  #   docker compose -f docker/compose.yml up -d --no-deps serve-sync
+  serve-sync:
+    build:
+      context: ..
+      dockerfile: docker/serve/Dockerfile
+    image: upbit-serve-sync:local
+    container_name: upbit-serve-sync
+    depends_on:
+      namenode: {condition: service_healthy}
+    init: true
+    command:
+      - /opt/spark/bin/spark-submit
+      # PC 시험 최대 969MiB(M63). HDFS만 읽고 executor는 쓰지 않는다
+      - --master=local[1]
+      - --driver-memory=768m
+      - --conf=spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
+      - --conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
+      - --conf=spark.sql.session.timeZone=Asia/Seoul
+      - --conf=spark.sql.shuffle.partitions=2
+      - /app/pipelines/serve_sync.py
+      - --lake=hdfs://upbit/lake
+      - --recon=/recon
+      - --schema=/app/api/schema.sql
+      - --minutes=30
+      - --every=60
+    environment: {MALLOC_ARENA_MAX: "2", HADOOP_CONF_DIR: /opt/hadoop-conf}
+    env_file: ["../data/ops/serve.env"]
+    mem_limit: 1280m
+    volumes: ["./hadoop:/opt/hadoop-conf:ro", "../data/recon:/recon:ro"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    restart: unless-stopped
+
   # ZooKeeper 3대: Spark master 중 누가 일할지 정한다. 새 이미지 없이 hadoop 이미지 안의 ZooKeeper를 쓴다 (09 M34·M56)
   zk-perms:
     image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529

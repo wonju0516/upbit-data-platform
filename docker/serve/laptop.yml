@@ -1,0 +1,43 @@
+# 노트북의 화면용 PostgreSQL + 조회 API·화면 (07 5단계, 09 "5단계 화면").
+# 값은 git 밖 env 파일(노트북 /opt/upbit/serve.env, 이름은 .env.example)에만 둔다:
+#   SERVE_BIND_IP(노트북 Tailscale 주소), SERVE_PG_PASSWORD
+#   docker compose -p upbit-serve --env-file /opt/upbit/serve.env -f docker/serve/laptop.yml up -d
+# 포트는 Tailscale 주소에만 연다(공유기 쪽 네트워크에는 열지 않음). PC의 serve-sync가 5433으로 쓴다.
+services:
+  serve-postgres:
+    # Airflow와 같은 고정판(09 9-1절 PostgreSQL 16.16 예외, 노트북에 이미 있음)
+    image: postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998
+    container_name: upbit-serve-postgres
+    environment:
+      POSTGRES_DB: upbit_serve
+      POSTGRES_USER: serve
+      POSTGRES_PASSWORD: ${SERVE_PG_PASSWORD:?SERVE_PG_PASSWORD가 필요합니다}
+    volumes: ["serve-pg-data:/var/lib/postgresql/data"]
+    ports: ["${SERVE_BIND_IP:?SERVE_BIND_IP가 필요합니다}:5433:5432"]
+    # PC 시험에서 256MiB 상한에 203MiB까지 참(캐시 포함, M63) → 512MiB
+    mem_limit: 512m
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serve -d upbit_serve"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    restart: unless-stopped
+
+  serve-api:
+    build: {context: ../.., dockerfile: docker/serve/api.Dockerfile}
+    image: upbit-serve-api:local
+    container_name: upbit-serve-api
+    depends_on:
+      serve-postgres: {condition: service_healthy}
+    environment:
+      UPBIT_SERVE_DSN: postgresql://serve:${SERVE_PG_PASSWORD}@serve-postgres:5432/upbit_serve
+    ports: ["${SERVE_BIND_IP}:8080:8000"]
+    # PC 시험에서 uvicorn 67MB(M63)
+    mem_limit: 256m
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    restart: unless-stopped
+
+volumes:
+  serve-pg-data:
