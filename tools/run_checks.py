@@ -139,9 +139,11 @@ def job_args(job: str, a) -> list[str]:
         return [
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts", "--action=dv",
         ]  # fmt: skip
-    if job == "ml-v1":  # 손으로만: dev Gold로 학습셋을 만들고 MLlib 기준선·모델 평가(05 3절)
+    if job == "ml-build":  # 손으로만: dev Gold로 학습셋(Delta + 노트북에 보낼 Parquet), 05 3절
         start = getattr(a, "start", "") or a.date
-        return ["/app/ml/v1_first.py", f"--lake={LAKE}", f"--from={start}", f"--to={a.date}"]
+        return ["/app/ml/build_dataset.py", f"--lake={LAKE}", f"--from={start}", f"--to={a.date}"]
+    if job == "ml-spark-gbt":  # 손으로만: 같은 학습셋으로 Spark MLlib 비교(--since에 학습셋 버전)
+        return ["/app/ml/spark_gbt.py", f"--data=/ml-out/{a.since}"]
     if job == "compact_gold":  # 일일 배치: gold_recompute 뒤 Gold 사실 표의 그날만 합침(T-023)
         return [
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
@@ -239,6 +241,7 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
         "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
         "-v", vol("features", "/app/features"), "-v", vol("ml", "/app/ml"),
         "-v", f"{win_root}\\data\\recon:/recon:rw",
+        "-v", f"{win_root}\\data\\ml:/ml-out:rw",
         "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *spark, *job,
     ]  # fmt: skip
 
@@ -322,7 +325,8 @@ def main_locked(argv: list[str] | None = None) -> int:
             "vacuum_daily",
             "compact_gold",
             "gold_dv",
-            "ml-v1",
+            "ml-build",
+            "ml-spark-gbt",
             "gold_recompute",
             "retention",
         ],

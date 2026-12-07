@@ -1,0 +1,12 @@
+# 노트북 학습 컨테이너(docker/ml/Dockerfile). 공개 2주 지난 최신판, OSV 알려진 취약점 0(2026-12-07 조회).
+# 해시는 PyPI 공개 값과 대조함(cp314 manylinux x86_64 휠). cloudpickle·narwhals는 joblib·lightgbm 의존성
+# (narwhals 2.30.0은 11-30 공개라 2주 전인 2.29.0).
+cloudpickle==3.1.3 --hash=sha256:1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb
+joblib==1.6.0 --hash=sha256:3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba
+lightgbm==4.7.0 --hash=sha256:d23e922acd891e77212e4d0fbcee9ba973c96dee479491341d05ba595357ebb7
+narwhals==2.29.0 --hash=sha256:1c69b3dc30240f6e848c5a673cafc86affa44184ecce721e25b7194663ad10dc
+numpy==2.5.5 --hash=sha256:c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe
+pyarrow==26.0.1 --hash=sha256:7ae48ab53610b85e004b03bccff593fbdf22186d0ab48ed42c90797915dac814
+scikit-learn==1.9.1 --hash=sha256:993d332ff80e62efae9e39603b7e872297c418d780f01a01855269a3489c950f
+scipy==1.18.1 --hash=sha256:ac0333bdf38309aa3dcbe7e3fa7ea29e7a2c37c6ea306a757b700ded8e4596ad
+threadpoolctl==3.8.0 --hash=sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da
