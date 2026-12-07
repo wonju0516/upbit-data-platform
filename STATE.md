@@ -27,7 +27,7 @@
 | 4 Gold + 대사 | P4 | 진행 중 | Gold는 완료(#13), `recon_*` 표·Airflow 남음 | 이슈 #13, 09 M55 |
 | 5 PostgreSQL → API → 웹 | P5 | 진행 중 | 07 5단계, T08 | 노트북 배포·T08 통과(09 M70·M71), 12-07 새 시안 화면 배포. 남은 것: 늦음 기준 |
 | 6 2주 연속 운영 | P6 | 미착수 | 06 문서 3-0절 판정 | |
-| 7 ML 확인 | P7 | 진행 중 | 05 3절 | 학습셋 PC Spark·학습 노트북 LightGBM: test PR-AUC 0.469(항상 0: 0.174), Spark GBT 0.459(M82~M84). 남은 것: walk-forward·정지 구간 처리·전체 마켓 |
+| 7 ML 확인 | P7 | 진행 중 | 05 3절 | walk-forward(시험 날 4개, 정지 구간 뺌): LightGBM PR-AUC 0.552 → 마켓별 정규화 피처 0.615(양성 0.224), ROC 0.845(M87). 학습셋 자동 검사(M88), ML 규칙 RULES 6절. 남은 것: 피처 v2·전체 마켓·기간 늘리기 |
 | 8 문서 정리, 종료 | P8 | 미착수 | | |
 
 ## 다음 할 일
@@ -35,7 +35,7 @@
 ### 지금 할 일 (2026-12-06 재개 뒤)
 
 - **새 세션이 이어서 할 일(12-07 저녁 인계):**
-  0. **(12-07 밤 추가) ML 순서(제안, 사용자 결정 대기)**: ① RULES에 ML 규칙(지표·lockbox·탐색 예산) → ② 평가 틀 고침(정지 구간 빼기, 하루 단위 walk-forward, ROC-AUC·위 k% 정밀도 함께) → ③ 라벨·피처 마켓별 정규화 비교 → ④ 전체 마켓·기간 늘리기 → ⑤ 그 뒤 모델 비교. 학습셋 자동 검사(M86 항목)를 `build_dataset`에 넣기. 디스크는 2주 전 정지 때 vhdx 압축(파일 1,009.9GB, 안 볼륨 393.5GB)
+  0. **(12-07 밤) ML 순서 — ①②와 자동 검사는 끝남(M87·M88). 다음: ③ 피처 v2(마켓별 정규화를 `features/v1.py` 대신 v2로, HAR형 5·15·60분 변동성·호가 깊이), 스테이블코인 빼기 → ④ 전체 마켓·기간 → ⑤ 모델 비교. 라벨 정의 변경은 사용자 승인 필요.** 원래 계획: ① RULES에 ML 규칙(지표·lockbox·탐색 예산) → ② 평가 틀 고침(정지 구간 빼기, 하루 단위 walk-forward, ROC-AUC·위 k% 정밀도 함께) → ③ 라벨·피처 마켓별 정규화 비교 → ④ 전체 마켓·기간 늘리기 → ⑤ 그 뒤 모델 비교. 학습셋 자동 검사(M86 항목)를 `build_dataset`에 넣기. 디스크는 2주 전 정지 때 vhdx 압축(파일 1,009.9GB, 안 볼륨 393.5GB)
   1. **ML walk-forward**: `ml/build_dataset.py`가 지금은 70/15/15 한 번 나누기. 하루씩 밀며(예: 11-29~12-03 학습 → 12-04 시험, … ) 여러 번 평가하고, 계획 정지 구간(12-04 22:05~12-06 01:30 UTC)을 시험에서 뺄지 정함. 노트북 학습은 `docker run --rm --memory 6g --cpus 8 -v /opt/upbit/mldata:/data upbit-ml:local --data /data/<버전> --rounds 60`(회차 고정, val로 멈추면 5그루에서 멈춤 — 10 한계)
   2. **전체 마켓**: 지금은 16마켓(드라이버 메모리). 피처 계산을 Spark 분산(마켓별 groupBy + applyInPandas 없이 mapPartitions)으로 옮겨야 함
   3. **PC→노트북 전송**: 지금은 Mac을 거쳐 tar로 옮김(14.0MB, 시간 따로 안 잼). 정식 경로(예: PC에서 노트북으로 scp)와 시간 측정 필요
@@ -90,6 +90,7 @@
 ## 결정 기록
 
 | 날짜 | 결정 | 근거 |
+| 2026-12-07 | **확정(사용자 "추천 순서로 진행")**: RULES 6절 ML 규칙을 따른다. **제안**: lockbox 2일·탐색 20개, 제외 구간은 12-05 계획 정지만, 마켓별 정규화를 피처 v2에 넣음. 바꿀 곳: `ml/plan.py`, RULES 6절 | 09 M87·M88 |
 | 2026-12-07 | **확정(사용자 지시)**: 원격 명령은 `remote.sh`, 커밋은 `tools/safe_commit.py`로만. 세션 훅이 그 밖의 방식과 비밀값 파일 이름이 든 명령을 막음. 훅을 끄려면 Mac 세션 `.claude/settings.json`의 guard.py 항목을 지움 | RULES 3.4·5절, 13 C-041 |
 |---|---|---|
 | 2026-12-07 | **확정(사용자 '도입해')**: Kafka UI(kafbat v1.5.1)를 PC 모니터링 compose에 읽기 전용으로 두고 tailscale serve 9103(tailnet만)으로 본다. 끄기: `docker compose -p upbit-monitor -f docker/monitor/pc.yml stop kafka-ui`, `tailscale serve --tcp 9103 off` | 09 M85 |
@@ -158,6 +159,7 @@
 
 ## 최근 변경
 
+- 2026-12-07 · Claude · ML 규칙(RULES 6절: 지표·walk-forward·제외 구간·lockbox·탐색 예산·자동 검사), walk-forward `ml/train_wf.py`: 시험 날 4개 평균 PR-AUC LightGBM 0.552 → 마켓별 정규화 피처 0.615(4회차 모두 높음), ROC 0.845, 위 1% 정밀도 0.935 · 09 M87. 학습셋 자동 검사 `check_dataset`을 `build_dataset`에 넣고 PC Spark에서 통과 · M88. `ml/`을 verify·pre-commit 린트 대상에 넣음. 테스트: plan 4개·check_dataset 2개 추가
 - 2026-12-07 · Claude · 반복 실수를 코드로 막음(사용자 지시): 세션 훅 `guard.py`(ssh로 WSL 직접·따옴표·직접 커밋·검사 건너뛰기·force push·전체 추가·비밀값 파일 차단), `remote.sh`(표준 입력만, T-011 한 번 다시), `tools/safe_commit.py`(테스트 9개) · RULES 3.4·5절, 13 C-041. 작업 중 T-011이 두 번 연속 났다가 20초 뒤 복구
 - 2026-12-07 · Claude · 학습셋 ds-20261207-0635 검증: 중복·라벨·나누기 경계·inf 모두 0, test ROC-AUC 0.791(PR-AUC 0.469는 양성 0.174 대비), 위 1% 정밀도 0.846. 12-05 하루가 호가 없음(계획 정지)인데 val·test에 섞임 · 09 M86. ML 성능 계획과 RULES ML 규칙 초안은 사용자 결정 대기. **잘못한 것**: 노트북 ssh 따옴표 재발, 커밋 실패를 확인 안 함 · 13 C-040
 - 2026-12-07 · Claude · Kafka UI(kafbat v1.5.1) 도입: PC 모니터링 compose에 읽기 전용, tailscale serve 9103, 321MiB · 09 M85. **잘못한 것**: Kafka 화면 도구를 먼저 제안하지 않음(사용자 지적), ssh 따옴표 명령이 Windows cmd에서 또 깨짐(C-002 재발, heredoc로 다시)
