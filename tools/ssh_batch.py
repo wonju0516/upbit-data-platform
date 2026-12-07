@@ -21,6 +21,7 @@ JOBS = frozenset(
         "recon",
         "recon_candles",
         "contract",
+        "compact_gold",
         "vacuum_daily",
     )
 )

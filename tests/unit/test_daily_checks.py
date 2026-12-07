@@ -27,6 +27,7 @@ class DailyPlanTest(unittest.TestCase):
                 "recon",
                 "recon_candles",
                 "contract",
+                "compact_gold",
                 "vacuum_daily",
             ),
         )
@@ -65,12 +66,14 @@ class DailyPlanTest(unittest.TestCase):
         self.assertIn("2026-12-02 / gold", msg)
         self.assertNotIn("secret-value", msg)
 
-    def test_vacuum_runs_even_if_checks_fail_others_need_success(self):
-        self.assertEqual(dc.trigger_rule("vacuum_daily"), "all_done")
+    def test_cleanup_runs_even_if_checks_fail_others_need_success(self):
+        # 정리 작업(Gold 합치기·VACUUM)만 앞 검사 결과와 상관없이 돌고 검사는 앞이 성공해야 돈다
+        for job in ("compact_gold", "vacuum_daily"):
+            self.assertEqual(dc.trigger_rule(job), "all_done")
         for job in dc.JOBS:
-            if job != "vacuum_daily":
+            if job not in ("compact_gold", "vacuum_daily"):
                 self.assertEqual(dc.trigger_rule(job), "all_success")
-        self.assertEqual(dc.JOBS[-1], "vacuum_daily")
+        self.assertEqual(dc.JOBS[-2:], ("compact_gold", "vacuum_daily"))
         with self.assertRaises(ValueError):
             dc.trigger_rule("nope")
 

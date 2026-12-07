@@ -43,6 +43,10 @@ class RunChecksTest(unittest.TestCase):
             rc.job_args("gold-dv-cases", a),
             ["/tests/scenarios/gold_dv_cases.py", "--lake=hdfs://upbit/lake", "--date=2026-12-02"],
         )
+        self.assertEqual(
+            rc.job_args("compact_gold", a)[3:],
+            ["--before=2026-12-03", "--from=2026-12-02", "--verify", "--gold"],
+        )
         a.since = "2026-12-07T05:01:00"
         self.assertEqual(rc.job_args("rest-backfill-check", a)[-1], "--since=2026-12-07T05:01:00")
         self.assertIn("C:\\repo\\tests:/tests:ro", rc.docker_cmd("C:\\repo", []))

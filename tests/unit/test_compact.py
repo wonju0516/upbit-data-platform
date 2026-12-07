@@ -63,6 +63,25 @@ class CompactSafetyTest(unittest.TestCase):
         )
         self.assertEqual(cp.targets(dic), [("bronze/bronze_trade_raw", "ingest_date")])
 
+    def test_dv_property(self):
+        self.assertEqual(
+            cp.dv_sql("hdfs://x/gold/fact_candle_1m"),
+            "ALTER TABLE delta.`hdfs://x/gold/fact_candle_1m` "
+            "SET TBLPROPERTIES ('delta.enableDeletionVectors' = 'true')",
+        )
+        self.assertTrue(cp.dv_on({"delta.enableDeletionVectors": "TRUE"}))
+        for props in (None, {}, {"delta.enableDeletionVectors": "false"}):
+            self.assertFalse(cp.dv_on(props))
+
+    def test_gold_targets_only_partitioned_gold(self):
+        dic = {
+            "silver_trade": [{"layer": "silver", "column": "event_date", "key": "P"}],
+            "fact_candle_1m": [{"layer": "gold", "column": "event_date", "key": "P"}],
+            "dim_market": [{"layer": "gold", "column": "market", "key": "K"}],
+        }
+        self.assertEqual(cp.targets(dic), [("silver/silver_trade", "event_date")])
+        self.assertEqual(cp.targets(dic, gold=True), [("gold/fact_candle_1m", "event_date")])
+
     def test_verify_uses_own_commit_not_concurrent_stream(self):
         hist = [(10, "MERGE"), (11, "OPTIMIZE"), (12, "MERGE"), (9, "OPTIMIZE")]
         self.assertEqual(cp.own_versions(hist, 10, "OPTIMIZE"), [11])

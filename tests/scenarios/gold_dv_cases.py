@@ -19,8 +19,9 @@ from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
 UTC = timezone.utc
-TABLE = "fact_candle_1m"
 KEYS = ["market", "minute_start"]
+# 늦은 데이터로 바뀐다고 볼 칸(표마다)
+COL = {"fact_candle_1m": "vwap", "fact_orderbook_1m": "spread_bps_avg"}
 
 
 def added_bytes(spark, path: str, version: int) -> tuple[int, int, int]:
@@ -39,6 +40,7 @@ def main():
     ap.add_argument("--lake", required=True)
     ap.add_argument("--date", type=date.fromisoformat, required=True, help="복사할 끝난 UTC 날짜")
     ap.add_argument("--minutes", type=int, default=20)
+    ap.add_argument("--table", default="fact_candle_1m", choices=sorted(COL))
     ap.add_argument("--out", default="hdfs://upbit/tmp/gold_dv")
     a = ap.parse_args()
     spark = SparkSession.builder.appName("gold-dv-cases").getOrCreate()
@@ -52,7 +54,7 @@ def run(spark, a):
     day = a.date
     end = datetime(day.year, day.month, day.day, tzinfo=UTC) + timedelta(days=1)
     first = end - timedelta(minutes=a.minutes)
-    src = gs.gold(spark, a.lake, TABLE).where(F.col("event_date") == F.lit(day))
+    src = gs.gold(spark, a.lake, a.table).where(F.col("event_date") == F.lit(day))
     names = src.columns
     base = src.where(F.col("minute_start") < F.lit(first))
     tail = src.where(F.col("minute_start") >= F.lit(first - timedelta(minutes=1))).cache()
@@ -61,7 +63,7 @@ def run(spark, a):
     result, fails = {}, []
     for mode in ("off", "on"):
         lake = f"{a.out}/{mode}"
-        path = gs.gold_path(lake, TABLE)
+        path = gs.gold_path(lake, a.table)
         # 운영 Gold처럼 날짜 칸, 그날 칸은 파일 하나
         base.coalesce(1).write.format("delta").partitionBy("event_date").mode("overwrite").save(
             path
@@ -76,7 +78,7 @@ def run(spark, a):
             prev = m - timedelta(minutes=1)
             # 직전 분은 늦은 체결로 vwap가 조금 바뀌었다고 보고, 새 분은 원래 값 그대로 더함
             changed = tail.where(F.col("minute_start") == F.lit(prev)).withColumn(
-                "vwap", F.col("vwap") + F.lit(0.00000001)
+                COL[a.table], F.col(COL[a.table]) + F.lit(0.00000001)
             )
             new = tail.where(F.col("minute_start") == F.lit(m))
             df = changed.unionByName(new)
@@ -86,7 +88,7 @@ def run(spark, a):
                 f"{int((m + timedelta(minutes=1)).timestamp())})"
             )
             t0 = time.time()
-            gs.merge(spark, df, TABLE, lake, names, KEYS, span)
+            gs.merge(spark, df, a.table, lake, names, KEYS, span)
             secs = time.time() - t0
             ver = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
             b, n, dv = added_bytes(spark, path, ver)
@@ -103,7 +105,7 @@ def run(spark, a):
         print(mode, json.dumps({k: v for k, v in result[mode].items() if k != "per"}), flush=True)
 
     def digest(mode):
-        df = gs.gold(spark, f"{a.out}/{mode}", TABLE)
+        df = gs.gold(spark, f"{a.out}/{mode}", a.table)
         cols = [F.col(c).cast("string") for c in names]
         # 해시 합이 long을 넘으므로(ANSI) 소수로 더함
         h = F.xxhash64(*cols).cast("decimal(38,0)")

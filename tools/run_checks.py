@@ -133,6 +133,18 @@ def job_args(job: str, a) -> list[str]:
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
             "--action=retention", f"--retain-hours={DAILY_RETAIN_HOURS}", "--tables=all",
         ]  # fmt: skip
+    if (
+        job == "gold_dv"
+    ):  # 손으로만, 저장 앱을 멈춘 뒤(메타데이터 커밋이 스트림과 충돌, T-019·T-023)
+        return [
+            "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts", "--action=dv",
+        ]  # fmt: skip
+    if job == "compact_gold":  # 일일 배치: gold_recompute 뒤 Gold 사실 표의 그날만 합침(T-023)
+        return [
+            "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
+            f"--before={date.fromisoformat(a.date) + timedelta(days=1)}", f"--from={a.date}",
+            "--verify", "--gold",
+        ]  # fmt: skip
     if job in ("compact", "recompress", "vacuum"):
         before = date.fromisoformat(a.date) + timedelta(days=1)
         out = ["/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts"]
@@ -170,7 +182,9 @@ def job_args(job: str, a) -> list[str]:
         return ["/tests/scenarios/recon_row_count_cases.py", "--contracts=/contracts"]
     if job == "gold-dv-cases":
         # 운영 Gold는 읽기만, 쓰기는 시험 경로(hdfs /tmp)에만 하고 끝나면 지움(14 T-023)
-        return ["/tests/scenarios/gold_dv_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
+        args = ["/tests/scenarios/gold_dv_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
+        tables = getattr(a, "tables", "")
+        return args + ([f"--table={tables}"] if tables else [])
     if job == "rest-backfill-check":
         # 운영 Silver는 읽기만, REST 보충분을 공식 체결과 비교(14 T-024)
         return ["/tests/scenarios/rest_backfill_check.py", f"--lake={LAKE}", f"--since={a.since}"]
@@ -302,6 +316,8 @@ def main_locked(argv: list[str] | None = None) -> int:
             "recompress",
             "vacuum",
             "vacuum_daily",
+            "compact_gold",
+            "gold_dv",
             "gold_recompute",
             "retention",
         ],
@@ -326,7 +342,7 @@ def main_locked(argv: list[str] | None = None) -> int:
     from check_scope import finished_day, today_kst
 
     try:
-        if any(job in ("compact", "recon_candles", "recompress") for job in a.jobs):
+        if any(job in ("compact", "compact_gold", "recon_candles", "recompress") for job in a.jobs):
             finished_day(a.date, today_kst())
             finished_before(a.date, datetime.now(timezone.utc))
         if "vacuum" in a.jobs:

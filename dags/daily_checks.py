@@ -20,6 +20,7 @@ JOBS = (
     "recon",
     "recon_candles",
     "contract",
+    "compact_gold",
     "vacuum_daily",
 )
 SCHEDULE = "30 10 * * *"
@@ -37,7 +38,8 @@ def target_date(interval_end: datetime) -> str:
 
 # 검사 결과와 상관없이 앞 단계가 끝나면 도는 작업. VACUUM은 검사가 아니고, 공식 캔들 대사가
 # 반올림 차이로 FAIL인 동안(열린 질문 #2)에도 Gold 옛 파일을 지워야 한다(14 T-023).
-ALWAYS_RUN = ("vacuum_daily",)
+# compact_gold도 정리 작업이라 같음: 대사가 실패해도 Gold 그날 칸의 작은 파일·삭제 벡터를 합친다.
+ALWAYS_RUN = ("compact_gold", "vacuum_daily")
 
 
 def trigger_rule(job: str) -> str:

@@ -26,13 +26,18 @@ def cutoff(now: datetime) -> date:
     return (now.astimezone(timezone.utc) - timedelta(hours=1)).date()
 
 
-def targets(dic) -> list[tuple[str, str]]:
-    """(표 경로, 날짜 파티션 칸). 날짜로 나뉜 Bronze·Silver 표만."""
+def targets(dic, gold: bool = False) -> list[tuple[str, str]]:
+    """(표 경로, 날짜 파티션 칸). 날짜로 나뉜 Bronze·Silver 표, gold=True면 날짜로 나뉜 Gold 표만.
+
+    Gold는 일일 배치의 gold_recompute가 그날을 다시 만든 뒤에 따로 합친다(14 T-023: 삭제 벡터로
+    매분 작은 파일·삭제 벡터가 쌓임). 그래서 첫 compact에는 넣지 않는다.
+    """
+    layers = ("gold",) if gold else ("bronze", "silver")
     out = []
     for table, cols in dic.items():
         layer = cols[0]["layer"]
         parts = [c["column"] for c in cols if c["key"] == "P"]
-        if layer in ("bronze", "silver") and parts:
+        if layer in layers and parts:
             out.append((f"{layer}/{table}", parts[0]))
     return out
 
@@ -112,6 +117,18 @@ def retention_sql(path: str, hours: int) -> str:
     )
 
 
+DV = "delta.enableDeletionVectors"
+
+
+def dv_sql(path: str) -> str:
+    """MERGE가 그날 칸 파일을 통째로 다시 쓰지 않고 바뀐 행만 표시하게 한다(14 T-023, 09 M76)."""
+    return f"ALTER TABLE delta.`{path}` SET TBLPROPERTIES ('{DV}' = 'true')"
+
+
+def dv_on(props: dict | None) -> bool:
+    return str((props or {}).get(DV, "")).lower() == "true"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lake", required=True)
@@ -121,12 +138,14 @@ def main() -> int:
         "--from", dest="start", type=date.fromisoformat, help="이 날짜부터 (기본: 처음)"
     )
     ap.add_argument("--tables", default="", help="쉼표로 나눈 표 이름 (기본: 전부)")
+    ap.add_argument("--gold", action="store_true", help="optimize: 날짜로 나뉜 Gold 표만")
     ap.add_argument(
         "--action",
-        choices=("optimize", "recompress", "vacuum", "retention"),
+        choices=("optimize", "recompress", "vacuum", "retention", "dv"),
         default="optimize",
         help="recompress: zstd 아닌 날짜를 zstd로, vacuum: 안 쓰는 파일 삭제, "
-        "retention: 보존 표 속성 설정(메타데이터 커밋이라 저장 앱을 멈추고)",
+        "retention: 보존 표 속성 설정(메타데이터 커밋이라 저장 앱을 멈추고), "
+        "dv: 날짜로 나뉜 Gold 표에 삭제 벡터 켜기(저장 앱을 멈추고)",
     )
     ap.add_argument("--retain-hours", type=int, help="vacuum 보존 시간 (vacuum이면 필수)")
     ap.add_argument(
@@ -172,7 +191,7 @@ def main() -> int:
     bad = 0
     dic = ss.read_dictionary(a.contracts)
     whole = a.action in ("vacuum", "retention")
-    for name, part in vacuum_targets(dic) if whole else targets(dic):
+    for name, part in vacuum_targets(dic) if whole else targets(dic, a.gold or a.action == "dv"):
         if only and name.split("/")[1] not in only:
             continue
         path = f"{a.lake}/delta/{name}"
@@ -191,6 +210,18 @@ def main() -> int:
         v0 = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
         t = time.time()
         row = {"table": name, "action": a.action, "where": where}
+        if a.action == "dv":
+            props = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"]
+            row["before"] = (props or {}).get(DV)
+            row["set"] = not dv_on(props)
+            if row["set"]:
+                spark.sql(dv_sql(path))
+            after = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"]
+            row["after"] = (after or {}).get(DV)
+            if not dv_on(after):
+                bad += 1
+            print(f"COMPACT {json.dumps(row)}", flush=True)
+            continue
         if a.action == "retention":
             props = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"]
             row["before"] = (props or {}).get(RETENTION)
