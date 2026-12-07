@@ -24,7 +24,8 @@ def schema_columns() -> dict[str, list[str]]:
 class ServeSyncTest(unittest.TestCase):
     def test_columns_match_schema(self):
         cols = schema_columns()
-        self.assertEqual(set(cols), set(ss.TABLES))
+        # serve_ticker_live는 serve_live.py가 씀(09 M90), 나머지는 모두 이 잡이 씀
+        self.assertEqual(set(cols) - {"serve_ticker_live"}, set(ss.TABLES))
         for table, (names, _keys) in ss.TABLES.items():
             self.assertEqual(list(names), cols[table], table)
 

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { type Candle, formatPrice, freshness, niceTicks, priceRange, scaleY } from "./chart";
+import {
+  agoText,
+  type Candle,
+  candleFreshness,
+  formatPrice,
+  freshness,
+  niceTicks,
+  priceRange,
+  scaleY,
+} from "./chart";
 
 const c = (low: number, high: number): Candle => ({
   minute_start: "2026-12-06T07:00:00+00:00",
@@ -55,10 +64,21 @@ describe("formatPrice", () => {
 
 describe("freshness", () => {
   const now = Date.parse("2026-12-06T07:05:00Z");
-  it("grades how late the last minute is", () => {
-    expect(freshness("2026-12-06T07:02:00Z", now)).toEqual({ seconds: 180, level: "ok" });
-    expect(freshness("2026-12-06T06:55:00Z", now)).toEqual({ seconds: 600, level: "late" });
-    expect(freshness("2026-12-06T06:00:00Z", now).level).toBe("stale");
+  it("grades the live price in seconds", () => {
+    expect(freshness("2026-12-06T07:04:30Z", now)).toEqual({ seconds: 30, level: "ok" });
+    expect(freshness("2026-12-06T07:02:00Z", now)).toEqual({ seconds: 180, level: "late" });
+    expect(freshness("2026-12-06T06:50:00Z", now).level).toBe("stale");
+  });
+  it("lets confirmed candles be about five minutes late", () => {
+    expect(candleFreshness("2026-12-06T07:00:00Z", now)).toEqual({ seconds: 300, level: "ok" });
+    expect(candleFreshness("2026-12-06T06:55:00Z", now)).toEqual({ seconds: 600, level: "late" });
+    expect(candleFreshness("2026-12-06T06:00:00Z", now).level).toBe("stale");
+  });
+  it("says seconds under two minutes", () => {
+    expect(agoText(null)).toBe("데이터 없음");
+    expect(agoText(-3)).toBe("0초 전");
+    expect(agoText(45)).toBe("45초 전");
+    expect(agoText(300)).toBe("5분 전");
   });
   it("treats missing or broken times as stale", () => {
     expect(freshness(null, now)).toEqual({ seconds: null, level: "stale" });

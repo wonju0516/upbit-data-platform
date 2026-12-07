@@ -112,7 +112,7 @@ export function Overview(s: Shared) {
   const spreadNow = book.at(-1)?.spread_bps_avg ?? null;
   const spreadThen = book.find((o) => o.spread_bps_avg != null)?.spread_bps_avg ?? null;
   const spreadDelta = spreadNow != null && spreadThen != null ? spreadNow - spreadThen : null;
-  const fr = freshness(btc?.last_minute, s.now);
+  const fr = freshness(btc?.price_at, s.now);
 
   if (s.loading && !s.markets.length) return <p className="empty">마켓을 불러오는 중…</p>;
 
@@ -159,7 +159,7 @@ export function Overview(s: Shared) {
                 <Change pct={btc?.pct ?? null} style={{ height: 26, fontSize: 12.5 }} />
               </div>
               <div className="mut hero-sub">
-                최근 60분 · 거래대금 {formatKrwShort(btc?.notional_60m)}원 · 마지막 분{" "}
+                최근 60분 · 거래대금 {formatKrwShort(btc?.notional_60m)}원 · 확정 캔들{" "}
                 {kst(btc?.last_minute).slice(-5)}
               </div>
             </div>

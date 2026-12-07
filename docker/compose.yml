@@ -287,6 +287,29 @@ services:
       options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
 
+  # 화면 현재가: Kafka 현재가 토픽 → 노트북 serve_ticker_live, 2초마다(09 M90). 운영 스트림·serve-sync와 따로
+  serve-live:
+    build:
+      context: ..
+      dockerfile: docker/live/Dockerfile
+    image: upbit-serve-live:local
+    container_name: upbit-serve-live
+    init: true
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    command:
+      - --bootstrap=kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --every=2
+      - --schema=/app/api/schema.sql
+    env_file: ["../data/ops/serve.env"]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    restart: unless-stopped
+
   # ZooKeeper 3대: Spark master 중 누가 일할지 정한다. 새 이미지 없이 hadoop 이미지 안의 ZooKeeper를 쓴다 (09 M34·M56)
   zk-perms:
     image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529

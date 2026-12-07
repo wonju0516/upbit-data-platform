@@ -55,3 +55,14 @@ CREATE TABLE IF NOT EXISTS serve_recon_daily (
     checked_at          TIMESTAMPTZ NOT NULL,
     synced_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 실시간 현재가(검증 전 원본). Kafka 현재가 토픽에서 바로 받아 마켓당 1행을 덮어쓴다
+-- (pipelines/serve_live.py, 09 M90). 확정 캔들(serve_candle_1m)은 평소 4~5분 늦어 화면 현재가는 이 표를 쓴다.
+CREATE TABLE IF NOT EXISTS serve_ticker_live (
+    market              TEXT        PRIMARY KEY,
+    trade_price         NUMERIC(24, 8)  NOT NULL,
+    signed_change_rate  DOUBLE PRECISION,
+    acc_trade_price_24h NUMERIC(38, 12),
+    event_at            TIMESTAMPTZ NOT NULL,
+    synced_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);

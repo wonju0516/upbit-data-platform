@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "./api";
 import type { Shared } from "./App";
 import { CandleChart } from "./CandleChart";
-import { formatPrice, freshness, kst } from "./chart";
+import { candleFreshness, formatPrice, kst } from "./chart";
 import { bookSentence, changePct, formatKrwShort } from "./market";
 import { AreaChart, Card, CardHead, Change, Coin, Flash, Seg, Star } from "./ui";
 import { usePoll } from "./usePoll";
@@ -20,7 +20,7 @@ export function MarketDetail(s: Shared & { market: string }) {
   const ob = usePoll(() => api.orderbook(s.market, 60), s.market, every);
   const m = s.markets.find((x) => x.market === s.market);
   const pct = changePct(m?.closes_60m);
-  const f = freshness(m?.last_minute, s.now);
+  const f = candleFreshness(m?.last_minute, s.now);
   const ago = f.seconds == null ? null : Math.max(0, Math.round(f.seconds / 60));
   const last = ob.data?.at(-1);
   const fav = s.settings.favorites.includes(s.market);
@@ -39,7 +39,7 @@ export function MarketDetail(s: Shared & { market: string }) {
               <Star on={fav} market={s.market} onToggle={() => s.toggleFav(s.market)} />
             </h1>
             <p className="sub">
-              {s.market} · 마지막 분 {kst(m?.last_minute)}
+              {s.market} · 확정 캔들 {kst(m?.last_minute)}
               {ago != null && (
                 <>
                   {" · "}

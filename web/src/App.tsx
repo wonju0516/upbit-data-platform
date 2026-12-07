@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, type Market } from "./api";
-import { freshness, kst } from "./chart";
+import { agoText, freshness, kst } from "./chart";
 import { MarketDetail } from "./MarketDetail";
 import { Markets } from "./Markets";
 import { Overview } from "./Overview";
@@ -71,13 +71,12 @@ export default function App() {
   const latest = useMemo(
     () =>
       (markets.data ?? []).reduce<string | null>(
-        (a, m) => (m.last_minute && (!a || m.last_minute > a) ? m.last_minute : a),
+        (a, m) => (m.price_at && (!a || m.price_at > a) ? m.price_at : a),
         null,
       ),
     [markets.data],
   );
   const f = freshness(latest, now);
-  const ago = f.seconds == null ? null : Math.max(0, Math.round(f.seconds / 60));
   const toggleFav = (m: string) =>
     setSettings({ ...settings, favorites: toggleFavorite(settings.favorites, m) });
   const shared: Shared = {
@@ -169,7 +168,9 @@ export default function App() {
               />
             </div>
             <small>
-              {latest ? `마지막 분 ${kst(latest).slice(-5)} · ${ago}분 전` : "마지막 분 없음"}
+              {latest ? `현재가 ${kst(latest).slice(-5)} · ${agoText(f.seconds)}` : "현재가 없음"}
+              <br />
+              확정 1분 캔들은 검증을 거쳐 약 5분 늦게 옵니다
               <br />
               수집·Kafka·대사 상태는 Grafana 보드에서
             </small>
@@ -212,7 +213,7 @@ export default function App() {
             <div className="sp" />
             <span className={`live${f.level === "ok" ? " ok" : ""}`} role="status">
               <span className="dot" />
-              {ago == null ? "데이터 없음" : `${ago}분 전`}
+              {agoText(f.seconds)}
             </span>
             {onMarket ? (
               <button type="button" className="btn pri" onClick={() => toggleFav(onMarket)}>

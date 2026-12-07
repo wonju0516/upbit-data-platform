@@ -22,6 +22,8 @@ function m(market: string, closes: number[] | null, extra: Partial<Market> = {})
       is_warning: false,
       caution_flags: [],
       close: closes?.at(-1) ?? null,
+      candle_close: closes?.at(-1) ?? null,
+      price_at: null,
       last_minute: null,
       synced_at: null,
       notional_60m: null,

@@ -59,12 +59,33 @@ export function formatPrice(v: number | null | undefined): string {
 
 export type Freshness = { seconds: number | null; level: "ok" | "late" | "stale" };
 
-/** 마지막 분이 지금보다 얼마나 늦었나. Gold 지연(약 2분)+복사 주기(1분)를 넘으면 늦음. */
-export function freshness(lastIso: string | null | undefined, nowMs: number): Freshness {
+function grade(
+  lastIso: string | null | undefined,
+  nowMs: number,
+  ok: number,
+  late: number,
+): Freshness {
   if (!lastIso) return { seconds: null, level: "stale" };
   const s = Math.round((nowMs - Date.parse(lastIso)) / 1000);
   if (Number.isNaN(s)) return { seconds: null, level: "stale" };
-  return { seconds: s, level: s <= 240 ? "ok" : s <= 900 ? "late" : "stale" };
+  return { seconds: s, level: s <= ok ? "ok" : s <= late ? "late" : "stale" };
+}
+
+/** 현재가(실시간 경로, 2초 간격 복사, 09 M90): 1분 넘으면 늦음, 10분 넘으면 멈춤. */
+export function freshness(lastIso: string | null | undefined, nowMs: number): Freshness {
+  return grade(lastIso, nowMs, 60, 600);
+}
+
+/** 확정 1분 캔들: 평소 4~5분 늦게 옴(09 M72) → 7분 넘으면 늦음, 15분 넘으면 멈춤. */
+export function candleFreshness(lastIso: string | null | undefined, nowMs: number): Freshness {
+  return grade(lastIso, nowMs, 420, 900);
+}
+
+/** 몇 초 전·몇 분 전. 2분 안쪽은 초로 보인다. */
+export function agoText(seconds: number | null): string {
+  if (seconds == null) return "데이터 없음";
+  const s = Math.max(0, seconds);
+  return s < 120 ? `${s}초 전` : `${Math.round(s / 60)}분 전`;
 }
 
 const KST = new Intl.DateTimeFormat("ko-KR", {

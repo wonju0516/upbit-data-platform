@@ -7,7 +7,12 @@ export type Market = {
   english_name: string;
   is_warning: boolean;
   caution_flags: string[];
+  /** 현재가: 실시간 표가 마지막 확정 분보다 새로우면 그 값, 아니면 마지막 1분 종가 */
   close: number | null;
+  /** 마지막 확정 1분 캔들의 종가 */
+  candle_close: number | null;
+  /** 현재가의 시각(실시간 값이면 업비트 시각, 아니면 마지막 분의 끝) */
+  price_at: string | null;
   last_minute: string | null;
   synced_at: string | null;
   /** 마지막 분까지 60분의 거래대금 합(원) */

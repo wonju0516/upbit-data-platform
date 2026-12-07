@@ -101,6 +101,15 @@ class ApiTest(unittest.TestCase):
         self.assertIn("FROM serve_orderbook_1m o", sql)
         self.assertIn("o.minute_start - interval '60 minutes'", sql)
 
+    def test_markets_prefer_live_price(self):
+        """현재가는 실시간 표가 마지막 확정 분보다 새로울 때 그 값을 쓴다 (09 M90)."""
+        self.c.get("/api/markets")
+        sql = self.db.calls[-1][0]
+        self.assertIn("LEFT JOIN serve_ticker_live t ON t.market = m.market", sql)
+        self.assertIn("THEN t.trade_price ELSE c.close END AS close", sql)
+        self.assertIn("AS price_at", sql)
+        self.assertIn("c.close AS candle_close", sql)
+
     def test_no_dsn_is_503(self):
         api.app.dependency_overrides.clear()
         import os
