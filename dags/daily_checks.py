@@ -35,6 +35,17 @@ def target_date(interval_end: datetime) -> str:
     return (interval_end.astimezone(KST).date() - timedelta(days=1)).isoformat()
 
 
+# 검사 결과와 상관없이 앞 단계가 끝나면 도는 작업. VACUUM은 검사가 아니고, 공식 캔들 대사가
+# 반올림 차이로 FAIL인 동안(열린 질문 #2)에도 Gold 옛 파일을 지워야 한다(14 T-023).
+ALWAYS_RUN = ("vacuum_daily",)
+
+
+def trigger_rule(job: str) -> str:
+    if job not in JOBS:
+        raise ValueError(f"모르는 작업: {job}")
+    return "all_done" if job in ALWAYS_RUN else "all_success"
+
+
 def daily_plan(interval_end: datetime) -> tuple:
     day = target_date(interval_end)
     return tuple((job, JOBS[i - 1] if i else None, day) for i, job in enumerate(JOBS))
@@ -125,7 +136,7 @@ else:
                 task_id=job,
                 python_callable=execute_step,
                 op_kwargs={"job": job},
-                trigger_rule="all_success",
+                trigger_rule=trigger_rule(job),
             )
             if previous is not None:
                 tasks[previous] >> tasks[job]

@@ -65,6 +65,15 @@ class DailyPlanTest(unittest.TestCase):
         self.assertIn("2026-12-02 / gold", msg)
         self.assertNotIn("secret-value", msg)
 
+    def test_vacuum_runs_even_if_checks_fail_others_need_success(self):
+        self.assertEqual(dc.trigger_rule("vacuum_daily"), "all_done")
+        for job in dc.JOBS:
+            if job != "vacuum_daily":
+                self.assertEqual(dc.trigger_rule(job), "all_success")
+        self.assertEqual(dc.JOBS[-1], "vacuum_daily")
+        with self.assertRaises(ValueError):
+            dc.trigger_rule("nope")
+
     def test_first_run_targets_1206_not_older_days(self):
         first_end = dc.FIRST_INTERVAL_START + timedelta(days=1)
         self.assertEqual(dc.target_date(first_end), "2026-12-06")
