@@ -90,6 +90,7 @@
 ## 결정 기록
 
 | 날짜 | 결정 | 근거 |
+| 2026-12-07 | **확정(사용자 지시)**: 원격 명령은 `remote.sh`, 커밋은 `tools/safe_commit.py`로만. 세션 훅이 그 밖의 방식과 비밀값 파일 이름이 든 명령을 막음. 훅을 끄려면 Mac 세션 `.claude/settings.json`의 guard.py 항목을 지움 | RULES 3.4·5절, 13 C-041 |
 |---|---|---|
 | 2026-12-07 | **확정(사용자 '도입해')**: Kafka UI(kafbat v1.5.1)를 PC 모니터링 compose에 읽기 전용으로 두고 tailscale serve 9103(tailnet만)으로 본다. 끄기: `docker compose -p upbit-monitor -f docker/monitor/pc.yml stop kafka-ui`, `tailscale serve --tcp 9103 off` | 09 M85 |
 | 2026-12-07 | **확정(사용자 "이대로 진행")**: ML은 학습셋을 PC Spark(`ml/build_dataset.py`)로 만들고 Parquet 한 파일만 노트북으로 보내 학습 컨테이너(`docker/ml`, LightGBM)로 학습한다. Spark MLlib GBT는 같은 학습셋 비교용. 마켓은 train 안쪽(앞 60% 시간) 거래대금으로만 고름 | 09 서버 배치, M82~M84 |
@@ -157,6 +158,7 @@
 
 ## 최근 변경
 
+- 2026-12-07 · Claude · 반복 실수를 코드로 막음(사용자 지시): 세션 훅 `guard.py`(ssh로 WSL 직접·따옴표·직접 커밋·검사 건너뛰기·force push·전체 추가·비밀값 파일 차단), `remote.sh`(표준 입력만, T-011 한 번 다시), `tools/safe_commit.py`(테스트 9개) · RULES 3.4·5절, 13 C-041. 작업 중 T-011이 두 번 연속 났다가 20초 뒤 복구
 - 2026-12-07 · Claude · 학습셋 ds-20261207-0635 검증: 중복·라벨·나누기 경계·inf 모두 0, test ROC-AUC 0.791(PR-AUC 0.469는 양성 0.174 대비), 위 1% 정밀도 0.846. 12-05 하루가 호가 없음(계획 정지)인데 val·test에 섞임 · 09 M86. ML 성능 계획과 RULES ML 규칙 초안은 사용자 결정 대기. **잘못한 것**: 노트북 ssh 따옴표 재발, 커밋 실패를 확인 안 함 · 13 C-040
 - 2026-12-07 · Claude · Kafka UI(kafbat v1.5.1) 도입: PC 모니터링 compose에 읽기 전용, tailscale serve 9103, 321MiB · 09 M85. **잘못한 것**: Kafka 화면 도구를 먼저 제안하지 않음(사용자 지적), ssh 따옴표 명령이 Windows cmd에서 또 깨짐(C-002 재발, heredoc로 다시)
 - 2026-12-07 · Claude · ML 다시: 마켓을 train 기간으로만 골라 학습셋 ds-20261207-0635(PC Spark 45.7초, 14.0MB) → 노트북 학습 컨테이너 LightGBM 60회차 test PR-AUC 0.469·Brier 0.118(학습 0.36초), 같은 학습셋 Spark GBT 0.459·0.121(학습 18.1초). 학습 중 PC 수집 지연·Kafka 밀림 늘지 않음 · 09 M82~M84, 10. val로 멈추면 5그루에서 멈추는 문제(기간 차이) 발견 → 회차 고정. Kafka UI 검토(도입은 승인 대기)

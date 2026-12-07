@@ -119,6 +119,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 | `pre-commit` 훅 | 5MB 초과 · 데이터·모델 바이너리 · 금지 경로(`data/`, `_private/`, `.env`) · 비밀값 모양 · `.ipynb` 출력 셀 · 원장 append-only · Python 린트·포맷(ruff, verify 1·2단계와 같은 폴더, 커밋될 내용 기준) |
 | CI | 위 검사 + 테스트를 다시 돌림. 실패하면 이슈를 자동으로 만듦 |
 | `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장과 09의 측정·06의 시험 연결 → 웹(ESLint·Prettier·`tsc`·Vitest) → push 안 한 커밋 메시지 |
+| `tools/safe_commit.py` | 원격 커밋은 이것만 씀: 파일을 하나씩 받아 금지 경로·비밀값 모양 거절(pre-commit과 같은 기준) → 적지 않은 파일이 스테이징돼 있으면 거절 → `verify.sh` 통과해야 커밋(WSL 연결 오류 T-011로만 실패하면 한 번 다시) → 작성자 설정이 없으면 직전 커밋의 noreply 작성자 → 커밋 뒤 HEAD가 바뀌었는지 확인. push는 하지 않음 |
 
 - 훅 본체는 Python(`tools/`)이고 표준 라이브러리만 씁니다. `.githooks/`의 sh 파일이 Python을 부르고, Python이 없으면 최소 형식만 sh로 검사합니다.
 - 훅은 작업 트리가 아니라 **인덱스**(커밋될 내용)를 봅니다.
@@ -156,6 +157,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 - 원격 PC에서 긴 PowerShell은 스크립트 파일로 실행합니다. 공백이 있는 경로는 인자 하나의 문자열 안에서 따옴표로 감쌉니다.
 - 원격 PC의 push는 저장소 전용 deploy key로 합니다. 계정 전체 로그인을 원격 PC에 두지 않습니다.
 - 운영 PC에서 조사·부하·시험 스크립트나 `verify.sh`를 돌릴 때는 시작 전에 `python3 tools/work_mark.py start "누가: 무엇"`, 끝나면 `stop`을 합니다. 그동안 울린 경보에 "그때 작업"이 붙어 끊김·지연이 작업 때문인지 가릴 수 있습니다(09 경보 운영 규칙, M49).
+- 원격(PC·노트북) 명령은 Mac 세션 폴더의 `.claude/remote.sh`(표준 입력으로만 받음)로 보내고, 커밋은 `tools/safe_commit.py`로만 합니다. 세션 훅(`.claude/guard.py`)이 ssh로 WSL 직접 호출, 따옴표 명령, 직접 커밋, `--no-verify`, force push, 전체 추가, 비밀값 파일 이름이 든 명령을 실행 전에 막습니다(13 C-041, 사용자 지시 2026-12-07).
 - Spark 검사(bronze·silver·gold·contract)는 `python3 tools/run_checks.py`로 운영 PC에서 돌립니다. 메모리 감시와 작업 표시를 함께 하고 결과를 JSON으로 남깁니다(09 M57).
 - 원격 PC에 명령을 보낼 때 작은따옴표가 든 명령을 `ssh ... "wsl ... -e bash -c '...'"`로 넘기지 않습니다. Windows cmd를 거치며 깨져 실행되지 않습니다. `wsl ... -e bash -s`에 표준 입력(heredoc)으로 넘깁니다. 감시처럼 오래 도는 것은 ssh 세션을 열어 둔 채 돌립니다(WSL은 세션이 끝나면 `nohup`으로 띄운 것도 끝냄). (2026-12-02 두 번 잘못함, 09 M55)
 - 조사 스크립트는 운영 컨테이너 안에서 돌리지 않고 WSL venv에서 돌립니다(Kafka는 `localhost:29092,39092,49092`). Kafka를 시각 범위로 읽을 때 끝은 지난 시각이거나 실행 시점의 끝 오프셋이어야 합니다. 끝이 미래면 실시간 데이터를 끝없이 읽습니다(2026-12-02에 두 번 잘못함, 09 M45·M48).
