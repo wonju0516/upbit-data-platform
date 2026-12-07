@@ -243,7 +243,7 @@ ai_ready	feat_market_1m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minut
 ai_ready	feat_market_1m	초안	3	ret_1m	DOUBLE	Y	-	ln(close[t]/close[t-1])	A-002	1분 수익률
 ai_ready	feat_market_1m	초안	4	ret_5m	DOUBLE	Y	-	ln(close[t]/close[t-5])	A-002	5분 수익률
 ai_ready	feat_market_1m	초안	5	ret_15m	DOUBLE	Y	-	ln(close[t]/close[t-15])	A-002	15분 수익률
-ai_ready	feat_market_1m	초안	6	rv_15m	DOUBLE	Y	-	std(ret_1m,15)	A-002	15분 변동성
+ai_ready	feat_market_1m	초안	6	rv_15m	DOUBLE	Y	-	std(ret_1m,15,_표본)	A-002	15분 변동성
 ai_ready	feat_market_1m	초안	7	range_1m	DOUBLE	Y	-	(high-low)/close	A-002	1분 변동 폭
 ai_ready	feat_market_1m	초안	8	vol_ratio_60	DOUBLE	Y	-	volume/avg(volume,60_이전)	A-002	거래량 급증
 ai_ready	feat_market_1m	초안	9	trade_count_ratio_60	DOUBLE	Y	-	count/avg(count,60_이전)	A-002	체결 빈도 급증
@@ -261,6 +261,7 @@ ai_ready	feat_market_1m	초안	20	ob_age_sec	DOUBLE	Y	-	분_끝-last_event_at	A-
 ai_ready	feat_market_1m	초안	21	ob_missing	BOOLEAN	N	-	호가_없음·오래됨·공백	A-003	호가를 쓸 수 없음
 ai_ready	feat_market_1m	초안	22	is_valid	BOOLEAN	N	-	과거_60분_공백_없음	A-004	학습에 쓸 수 있는 분
 ai_ready	feat_market_1m	초안	23	feature_version	STRING	N	-	'v1'	A-005	피처 정의 버전
+ai_ready	feat_market_1m	초안	24	active_minutes_60	INT	N	-	count(trade_count>0,_t까지_60분)	A-002	최근 60분 중 체결이 있던 분 수
 ai_ready	label_vol_5m	초안	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
 ai_ready	label_vol_5m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분
 ai_ready	label_vol_5m	초안	3	future_range	DOUBLE	Y	-	(max(high)-min(low))/close,_다음_5분	A-006	다음 5분 변동 폭
