@@ -345,7 +345,9 @@ class Exporter:
                 judged = v["official"] - v["gap_missing"]
                 if not v["official"]:
                     continue
-                ratio = v["match"] / judged if judged * 2 > v["official"] else -1
+                # 반올림 차이는 일치로 봄(09 M37, 사용자 확정 2026-12-07)
+                same = v["match"] + v.get("rounded", 0)
+                ratio = same / judged if judged * 2 > v["official"] else -1
                 if ratio >= 0:
                     ratios.append(ratio)
                 out.add("upbit_recon_hour_ratio", ratio, day=f"d{i}", slot=f"{int(h):02d}")
@@ -355,7 +357,7 @@ class Exporter:
                 out.add(f"upbit_recon_{key.removesuffix('_minutes')}_minutes", value, **label)
             judged = total["official"] - total["gap_missing"]
             if ratios:
-                out.add("upbit_recon_ratio", total["match"] / judged, **label)
+                out.add("upbit_recon_ratio", (total["match"] + total["rounded"]) / judged, **label)
                 # 마켓 × 1시간 칸의 최소 일치율 (09 9-2절 P2)
                 out.add("upbit_recon_min_hour_ratio", r["market_hour_min"], **label)
             _, m, d = r["date"].split("-")

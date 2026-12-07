@@ -212,6 +212,13 @@ class ExporterTest(unittest.TestCase):
         )
         self.assertEqual(v['upbit_recon_missing_minutes{date="2026-11-30",complete="예"}'], "10")
 
+    def test_recon_ratio_counts_rounding_as_match(self):
+        v = self.recon({"0": {"official": 100, "match": 70, "rounded": 20, "diff": 10}})
+        self.assertAlmostEqual(
+            float(v['upbit_recon_ratio{date="2026-11-30",complete="예"}']), 90 / 100
+        )
+        self.assertAlmostEqual(float(v['upbit_recon_hour_ratio{day="d0",slot="00"}']), 0.9)
+
     def test_recon_mostly_gap_hour_is_gray(self):
         v = self.recon({"0": {"official": 100, "match": 10, "gap_missing": 90}})
         self.assertEqual(v['upbit_recon_hour_ratio{day="d0",slot="00"}'], "-1")

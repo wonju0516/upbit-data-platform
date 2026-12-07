@@ -29,7 +29,7 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(rc.compare(vol("5.500000009"), BASE), "match")
         self.assertEqual(rc.compare(vol("5.50000001"), BASE), "diff")
 
-    def test_rounding_of_huge_volume_is_not_a_match(self):
+    def test_rounding_of_huge_volume_is_classified_apart(self):
         ours, official = vol("6700893670.96864195"), vol("6700893670.96864132")
         self.assertEqual(rc.compare(ours, official), "rounded")
 
@@ -68,6 +68,14 @@ class JudgeTest(unittest.TestCase):
         parts = ("match", "rounded", "diff", "missing", "gap_missing")
         self.assertEqual(sum(c[k] for k in parts), c["official"])
 
+    def test_rounding_counts_as_match_but_is_reported(self):
+        # 반올림 차이는 일치로 봄(사용자 확정 2026-12-07): 따로 세되 불일치 목록에는 안 넣음
+        mine = {60: vol("6700893670.96864195"), 120: vol("9")}
+        off = {60: vol("6700893670.96864132"), 120: BASE}
+        c, bad = self.count(mine, off)
+        self.assertEqual((c["match"], c["rounded"], c["diff"]), (0, 1, 1))
+        self.assertEqual(bad, [[120, "diff"]])
+
     def test_hour_boundary(self):
         hours, _ = rc.judge({}, {3599: BASE, 3600: BASE}, set(), 0)
         self.assertEqual(sorted(hours), [0, 1])
@@ -80,12 +88,17 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(rc.result_code({"mismatches": 0, "gap_missing": 1}), 0)
 
     def test_gap_does_not_hide_existing_candle_difference(self):
-        for mine in (vol("9"), vol("6700893670.96864195")):
-            off = BASE if mine[4] == D("9") else vol("6700893670.96864132")
-            hours, bad = rc.judge({60: mine}, {60: off}, {60}, 0)
-            self.assertEqual(hours[0]["gap_missing"], 0)
-            self.assertEqual(len(bad), 1)
-            self.assertEqual(rc.result_code({"mismatches": len(bad)}), 1)
+        hours, bad = rc.judge({60: vol("9")}, {60: BASE}, {60}, 0)
+        self.assertEqual(hours[0]["gap_missing"], 0)
+        self.assertEqual(len(bad), 1)
+        self.assertEqual(rc.result_code({"mismatches": len(bad)}), 1)
+
+    def test_only_rounding_passes(self):
+        hours, bad = rc.judge(
+            {60: vol("6700893670.96864195")}, {60: vol("6700893670.96864132")}, {60}, 0
+        )
+        self.assertEqual((hours[0]["rounded"], hours[0]["gap_missing"], bad), (1, 0, []))
+        self.assertEqual(rc.result_code({"mismatches": len(bad)}), 0)
 
 
 if __name__ == "__main__":
