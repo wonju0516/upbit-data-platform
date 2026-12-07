@@ -31,6 +31,25 @@ services:
     logging: *log
     restart: unless-stopped
 
+  # Kafka 화면(토픽·메시지·파티션·ISR·브로커 설정). 읽기 전용으로만 띄운다(쓰기·삭제 버튼 없음).
+  # Spark는 Kafka 소비자 그룹을 안 써서 여기 consumer lag에는 Bronze 밀림이 안 나온다(exporter가 체크포인트로 잼).
+  # 이미지는 kafbat/kafka-ui v1.5.1(2026-11-20, Java 25 내장), ID sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1.
+  # PC ssh 세션에서는 pull이 안 돼(14 T-021) 노트북에서 받아 docker save | load로 넣음. 화면은 tailscale serve로 9103.
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    pull_policy: never
+    container_name: upbit-kafka-ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: upbit
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
+      KAFKA_CLUSTERS_0_READONLY: "true"
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_OPTS: "-Xms128m -Xmx320m -XX:MaxMetaspaceSize=192m"
+    ports: ["127.0.0.1:9103:8080"]
+    mem_limit: 640m
+    logging: *log
+    restart: unless-stopped
+
 networks:
   default:
     name: docker_default
