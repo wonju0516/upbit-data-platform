@@ -39,6 +39,10 @@ class RunChecksTest(unittest.TestCase):
         self.assertEqual(
             rc.job_args("recon-cases", a)[0], "/tests/scenarios/recon_row_count_cases.py"
         )
+        self.assertEqual(
+            rc.job_args("gold-dv-cases", a),
+            ["/tests/scenarios/gold_dv_cases.py", "--lake=hdfs://upbit/lake", "--date=2026-12-02"],
+        )
         self.assertIn("C:\\repo\\tests:/tests:ro", rc.docker_cmd("C:\\repo", []))
         for job in ("recon", "recon-cases"):
             cmd = rc.docker_cmd("C:\\repo", rc.job_args(job, a))

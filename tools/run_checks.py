@@ -168,6 +168,9 @@ def job_args(job: str, a) -> list[str]:
         ]
     if job == "recon-cases":
         return ["/tests/scenarios/recon_row_count_cases.py", "--contracts=/contracts"]
+    if job == "gold-dv-cases":
+        # 운영 Gold는 읽기만, 쓰기는 시험 경로(hdfs /tmp)에만 하고 끝나면 지움(14 T-023)
+        return ["/tests/scenarios/gold_dv_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
     if job == "bronze":
         return ["/app/pipelines/bronze_check.py", f"--lake={LAKE}"]
     if job == "silver":
@@ -289,6 +292,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "contract",
             "recon",
             "recon-cases",
+            "gold-dv-cases",
             "compact",
             "recon_candles",
             "recompress",
