@@ -209,5 +209,35 @@ class InputGuardTest(unittest.TestCase):
                 v1.check_inputs(bad)
 
 
+class CheckDatasetTest(unittest.TestCase):
+    def built(self):
+        btc = candles(400, "KRW-BTC", close=lambda i: 100 + (i * 7) % 11)
+        feats = v1.market_features(btc)
+        v1.cross_market({"KRW-BTC": feats})
+        return v1.build_dataset(feats, v1.future_ranges(btc))
+
+    def test_clean_dataset_passes(self):
+        used, man = self.built()
+        self.assertEqual(v1.check_dataset(used, man), [])
+
+    def test_catches_each_problem(self):
+        cases = {
+            "중복": lambda u, m: u.append(dict(u[0])),
+            "나누기": lambda u, m: u[0].update(split="test"),
+            "라벨": lambda u, m: u[1].update(label=1 - u[1]["label"]),
+            "유한": lambda u, m: u[2].update(rv_15m=float("inf")),
+            "개수": lambda u, m: m["row_counts"].update(train=m["row_counts"]["train"] + 1),
+            "양성": lambda u, m: [
+                r.update(label=0, future_range=0.0) for r in u if r["split"] == "val"
+            ],
+        }
+        for word, broke in cases.items():
+            with self.subTest(word=word):
+                used, man = self.built()
+                broke(used, man)
+                probs = v1.check_dataset(used, man)
+                self.assertTrue(any(word in p for p in probs), (word, probs[:3]))
+
+
 if __name__ == "__main__":
     unittest.main()

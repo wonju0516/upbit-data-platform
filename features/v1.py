@@ -320,3 +320,38 @@ def check_inputs(columns) -> list[str]:
     if bad:
         raise ValueError(f"학습 입력에 허용하지 않는 칸: {bad}")
     return cols
+
+
+def check_dataset(used: list[dict], manifest: dict) -> list[str]:
+    """build_dataset 결과를 쓰기 전에 다시 검사한다(RULES 6절). 빈 목록이면 통과.
+
+    (마켓,분) 중복, 나누기가 경계·embargo와 맞는지, 라벨을 기준값으로 다시 매기면 같은지,
+    피처 값이 유한한지(빈 값은 허용), 개수가 manifest와 같은지, 나누기마다 양성·음성이 다 있는지.
+    """
+    probs: list[str] = []
+    th = manifest["thresholds"]
+    sp = manifest["split"]
+    bounds = (datetime.fromisoformat(sp["val_start"]), datetime.fromisoformat(sp["test_start"]))
+    seen: set = set()
+    by_split: dict[str, list[int]] = {}
+    for r in used:
+        key = (r["market"], r["minute_start"])
+        if key in seen:
+            probs.append(f"중복 {key}")
+        seen.add(key)
+        if r["split"] != split_of(r["minute_start"], bounds):
+            probs.append(f"나누기 어긋남 {key} {r['split']}")
+        if r["label"] != label_of(r["future_range"], th.get(r["market"])):
+            probs.append(f"라벨 다시 매김과 다름 {key}")
+        for c in FEATURE_COLUMNS:
+            v = r.get(c)
+            if v is not None and not isinstance(v, bool) and not math.isfinite(v):
+                probs.append(f"유한하지 않은 값 {key} {c}={v}")
+        by_split.setdefault(r["split"], []).append(r["label"])
+    if sum(manifest["row_counts"].values()) != len(used):
+        probs.append(f"개수 manifest {manifest['row_counts']} ≠ 행 {len(used)}")
+    for s in ("train", "val", "test"):
+        labels = by_split.get(s, [])
+        if not labels or sum(labels) in (0, len(labels)):
+            probs.append(f"{s}에 양성·음성이 다 있지 않음(행 {len(labels)})")
+    return probs[:50]

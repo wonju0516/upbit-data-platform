@@ -9,7 +9,7 @@ RUN useradd --system --uid 10002 ml
 COPY docker/ml/requirements.txt /tmp/requirements.txt
 RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
-COPY ml/metrics.py ml/plan.py ml/train_lgbm.py /app/ml/
+COPY ml/metrics.py ml/plan.py ml/train_lgbm.py ml/train_wf.py /app/ml/
 WORKDIR /app
 USER ml
 ENTRYPOINT ["python", "/app/ml/train_lgbm.py"]

@@ -102,7 +102,9 @@ def check_content(path: str, data: bytes) -> list[str]:
 
 
 # verify.sh 1·2단계와 같은 폴더. 2026-12-07 포맷 실패가 커밋된 것을 막는다(13 C-033).
-RUFF_DIRS = ("tools/", "tests/", "pipelines/", "docker/", "ingest/", "dags/", "api/", "features/")
+RUFF_DIRS = (
+    "tools/", "tests/", "pipelines/", "docker/", "ingest/", "dags/", "api/", "features/", "ml/",
+)  # fmt: skip
 
 
 def find_ruff(root: Path) -> str | None:

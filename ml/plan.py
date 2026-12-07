@@ -28,3 +28,58 @@ def pick_markets(notional_by_market: dict[str, float], n: int, always: str) -> l
     top = sorted(notional_by_market, key=lambda m: (-notional_by_market[m], m))
     picked = [m for m in top if m != always][:n]
     return sorted({always, *picked})
+
+
+# ── walk-forward 평가(05 5.1절, RULES 6절) ──
+LOOKBACK_MIN = 60  # features/v1.py LOOKBACK
+HORIZON_MIN = 5  # features/v1.py HORIZON
+EMBARGO_MIN = 10  # features/v1.py EMBARGO
+LOCKBOX_DAYS = 2  # 정식 2주 데이터에서 최종 평가 전까지 쓰지 않는 마지막 날 수
+
+# 원천이 다른 구간: train·시험 모두에서 뺀다. (시작, 끝, 이유), UTC.
+# 바꾸면 이전 결과와 비교하지 않는다(RULES 6절)
+EXCLUDE_WINDOWS = (
+    (
+        datetime(2026, 12, 4, 22, 5, tzinfo=UTC),
+        datetime(2026, 12, 6, 1, 30, tzinfo=UTC),
+        "계획 정지(디스크): 호가 없음, 체결은 REST 보충(STATE 12-05 중단)",
+    ),
+)
+
+
+def excluded(t: datetime, windows=EXCLUDE_WINDOWS) -> bool:
+    """분 t의 피처(과거 60분)나 라벨(다음 5분)이 제외 구간에 닿으면 True."""
+    for start, end, _ in windows:
+        if start - timedelta(minutes=HORIZON_MIN) <= t < end + timedelta(minutes=LOOKBACK_MIN):
+            return True
+    return False
+
+
+def walk_forward_folds(
+    days: list[date], min_train_days: int = 3, lockbox_days: int = 0, final: bool = False
+) -> list[tuple[list[date], date]]:
+    """(train 날들, 시험 날) 목록. train은 시험 날 앞의 모든 날(늘어나는 창).
+
+    lockbox_days가 있으면 마지막 그만큼의 날은 final=True일 때만 시험 날이 된다(RULES 6절).
+    """
+    ds = sorted(set(days))
+    if min_train_days < 1 or lockbox_days < 0:
+        raise ValueError("min_train_days ≥ 1, lockbox_days ≥ 0")
+    end = len(ds) if final else len(ds) - lockbox_days
+    return [(ds[:i], ds[i]) for i in range(min_train_days, end)]
+
+
+def in_train(t: datetime, test_day: date) -> bool:
+    """시험 날 시작 EMBARGO_MIN분 전보다 앞이면 train(라벨 5분이 시험 날로 넘지 않게)."""
+    t0 = datetime(test_day.year, test_day.month, test_day.day, tzinfo=UTC)
+    return t < t0 - timedelta(minutes=EMBARGO_MIN)
+
+
+def label_quantile(label_rule: str) -> float:
+    """manifest label_rule('future_range_5m >= p80(...)')에서 백분위(0.80)를 꺼낸다. 없으면 멈춤."""
+    import re
+
+    m = re.search(r">= p(\d{1,2})\b", label_rule)
+    if not m:
+        raise ValueError(f"label_rule에서 백분위를 찾지 못함: {label_rule}")
+    return int(m.group(1)) / 100

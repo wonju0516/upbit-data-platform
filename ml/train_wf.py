@@ -1,0 +1,160 @@
+"""노트북 walk-forward 평가(05 5.1절, RULES 6절): 하루씩 밀며 학습·시험하고 평균±편차를 낸다.
+
+학습셋(Parquet)의 split 칸은 쓰지 않는다. 회차마다 train 구간으로 마켓별 기준값을 다시 구해 라벨을
+다시 매긴다(05 5.1절). 제외 구간(plan.EXCLUDE_WINDOWS)은 train·시험 모두에서 뺀다.
+피처 묶음: F0 원래 피처, F1 = F0 + 마켓별 정규화(그 회차 train의 마켓 중앙값으로 나눔),
+F2 = F1 + 마켓 범주.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import UTC, datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lightgbm as lgb  # noqa: E402
+import numpy as np  # noqa: E402
+import plan  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score  # noqa: E402
+
+SCALE = ("rv_15m", "range_1m", "spread_bps_avg", "ret_1m", "ret_5m", "ret_15m")
+MIN_TEST_ROWS = 500
+
+
+def score(y, s, prob):
+    o = np.argsort(-s, kind="stable")
+    r = {
+        "pr_auc": float(average_precision_score(y, s)),
+        "roc_auc": float(roc_auc_score(y, s)),
+        "base": float(y.mean()),
+        "prec_top1": float(y[o[: max(1, len(s) // 100)]].mean()),
+        "prec_top5": float(y[o[: max(1, len(s) // 20)]].mean()),
+    }
+    if prob:
+        r["brier"] = float(brier_score_loss(y, s))
+    return r
+
+
+def gbm(rounds, threads):
+    return lgb.LGBMClassifier(
+        n_estimators=rounds, learning_rate=0.03, num_leaves=31, min_child_samples=100,
+        subsample=0.8, subsample_freq=1, colsample_bytree=0.8, n_jobs=threads,
+        random_state=7, verbose=-1,
+    )  # fmt: skip
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--min-train-days", type=int, default=3)
+    ap.add_argument("--rounds", type=int, default=60)
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument(
+        "--final", action="store_true", help="정식 데이터 lockbox 날까지 시험(최종 한 번만)"
+    )
+    ap.add_argument("--tag", default="")
+    a = ap.parse_args()
+    t_all = time.time()
+    man = json.load(open(os.path.join(a.data, "manifest.json"), encoding="utf-8"))
+    cols = man["feature_columns"]
+    q = plan.label_quantile(man["label_rule"])
+    tab = pq.read_table(os.path.join(a.data, "parquet"))
+    mk = np.array(tab.column("market").to_pylist())
+    ts = tab.column("minute_start").to_pylist()
+    ts = [t.replace(tzinfo=UTC) if t.tzinfo is None else t for t in ts]
+    fr = np.array(tab.column("future_range").to_pylist(), dtype=float)
+    X = np.column_stack([np.array(tab.column(c).to_pylist(), dtype=float) for c in cols])
+
+    keep = np.array([not plan.excluded(t) for t in ts])
+    day = np.array([t.date() for t in ts])
+    lockbox = plan.LOCKBOX_DAYS if man.get("period_kind") == "official" else 0
+    folds = plan.walk_forward_folds(list(day[keep]), a.min_train_days, lockbox, a.final)
+    markets = sorted(set(mk))
+    mcode = np.array([markets.index(m) for m in mk], dtype=float)
+
+    out = {
+        "dataset_version": man["dataset_version"],
+        "exploratory": man.get("period_kind") != "official",
+        "excluded_rows": int((~keep).sum()),
+        "exclude_windows": [
+            [s.isoformat(), e.isoformat(), why] for s, e, why in plan.EXCLUDE_WINDOWS
+        ],
+        "label_quantile": q,
+        "rounds": a.rounds,
+        "folds": [],
+    }
+    for train_days, test_day in folds:
+        tr = keep & (day < test_day) & np.array([plan.in_train(t, test_day) for t in ts])
+        te = keep & (day == test_day)
+        th = {
+            m: float(np.percentile(fr[tr & (mk == m)], q * 100))
+            for m in markets
+            if (tr & (mk == m)).any()
+        }
+        thv = np.array([th.get(m, np.nan) for m in mk])
+        te &= ~np.isnan(thv)
+        y = ((fr > 0) & (fr >= thv)).astype(int)
+        if te.sum() < MIN_TEST_ROWS or y[te].sum() == 0 or y[tr].sum() == 0:
+            out["folds"].append({"test_day": str(test_day), "skipped": int(te.sum())})
+            continue
+        med = np.nanmedian(X[tr], axis=0)
+        med = np.where(np.isnan(med), 0.0, med)
+        X0 = np.where(np.isnan(X), med, X)
+        norm = []
+        for c in SCALE:
+            j = cols.index(c)
+            scale = np.ones(len(mk))
+            for m in markets:
+                v = np.abs(X0[tr & (mk == m), j])
+                s = float(np.median(v)) if v.size else 0.0
+                scale[mk == m] = s if s > 0 else 1.0
+            norm.append(X0[:, j] / scale)
+        X1 = np.column_stack([X0, *norm])
+        X2 = np.column_stack([X1, mcode])
+        res = {
+            "test_day": str(test_day),
+            "train_days": len(train_days),
+            "rows": {"train": int(tr.sum()), "test": int(te.sum())},
+            "pos": {"train": float(y[tr].mean()), "test": float(y[te].mean())},
+            "models": {},
+        }
+        M = res["models"]
+        M["B0"] = score(y[te], np.full(te.sum(), y[tr].mean()), True)
+        M["B1_vol_ratio_60"] = score(y[te], X0[te, cols.index("vol_ratio_60")], False)
+        M["R_range_1m"] = score(y[te], X0[te, cols.index("range_1m")], False)
+        M["R_range_1m_norm"] = score(y[te], X1[te, len(cols) + SCALE.index("range_1m")], False)
+        for name, XX, cat in (("F0", X0, None), ("F1", X1, None), ("F2", X2, [X2.shape[1] - 1])):
+            t = time.time()
+            g = gbm(a.rounds, a.threads)
+            g.fit(XX[tr], y[tr], categorical_feature=cat if cat else "auto")
+            M[f"LGBM_{name}"] = score(y[te], g.predict_proba(XX[te])[:, 1], True)
+            M[f"LGBM_{name}"]["train_s"] = round(time.time() - t, 2)
+        out["folds"].append(res)
+
+    done = [f for f in out["folds"] if "models" in f]
+    summary = {}
+    for name in done[0]["models"] if done else []:
+        for k in ("pr_auc", "roc_auc", "prec_top1", "prec_top5", "base", "brier"):
+            vals = [f["models"][name][k] for f in done if k in f["models"][name]]
+            if vals:
+                summary.setdefault(name, {})[k] = [
+                    round(float(np.mean(vals)), 4),
+                    round(float(np.std(vals)), 4),
+                ]
+    out["summary_mean_std"] = summary
+    out["n_folds"] = len(done)
+    out["total_s"] = round(time.time() - t_all, 1)
+    out["finished_at"] = datetime.now(UTC).isoformat()
+    with open(os.path.join(a.data, f"wf_result{a.tag}.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    print("RESULT", json.dumps(out, ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

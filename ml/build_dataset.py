@@ -108,6 +108,11 @@ def main() -> int:
     allf = [r for m in sorted(feats) for r in feats[m]]
     used, man = v1.build_dataset(allf, futures)
     cols = v1.check_inputs(v1.FEATURE_COLUMNS)
+    probs = v1.check_dataset(used, man)  # RULES 6절: 하나라도 걸리면 쓰지 않음
+    if probs:
+        print("FAIL 학습셋 검사", json.dumps(probs, ensure_ascii=False, default=str), flush=True)
+        return 1
+    man["checks"] = "pass"
     plan.check_no_peek(sel_end, datetime.fromisoformat(man["split"]["val_start"]))
     feat_s = time.time() - t_feat
 
