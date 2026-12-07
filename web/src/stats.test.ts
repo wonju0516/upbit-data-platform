@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Market } from "./api";
 import { coinMark, coinTone, TONES } from "./coin";
 import {
+  volumeTop,
   bookSentence,
   breadth,
   lowSpread,
@@ -77,6 +78,15 @@ describe("market stats", () => {
       ["KRW-B", 0.25],
     ]);
     expect(lowSpread(t, 5, 2).map((r) => r.market)).toEqual(["KRW-B", "KRW-A"]);
+  });
+});
+
+describe("volumeTop", () => {
+  it("ignores a few huge minutes and empty input", () => {
+    const v = [...Array.from({ length: 19 }, () => 10), 1000];
+    expect(volumeTop(v)).toBe(1000); // 20개면 95% 위치가 마지막
+    expect(volumeTop([...Array.from({ length: 39 }, () => 10), 1000])).toBe(10);
+    expect(volumeTop([0, -1])).toBe(1);
   });
 });
 

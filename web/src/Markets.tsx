@@ -77,7 +77,7 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
   ) => (
     <button
       type="button"
-      className={`glass stat rise lift kpi${filter === f ? " picked" : ""}`}
+      className={`glass stat rise lift kpi${filter === f && f !== "all" ? " picked" : ""}`}
       style={{ "--d": `${d}s` } as CSSProperties}
       aria-pressed={filter === f}
       onClick={() => pick(f)}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type Candle, formatPrice, kst, niceTicks, priceRange, scaleY } from "./chart";
-import { formatKrwShort } from "./market";
+import { formatKrwShort, volumeTop } from "./market";
 
 const W = 1000;
 const H = 300;
@@ -14,9 +14,10 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
   const step = W / candles.length;
   const body = Math.max(1.5, Math.min(9, step * 0.6));
   const y = (v: number) => scaleY(v, range, height);
-  const maxVol = Math.max(1e-12, ...candles.map((c) => c.notional ?? c.volume * c.close));
+  // 한두 분의 큰 거래가 막대 높이를 다 차지하지 않게 95% 값을 위 끝으로(넘는 막대는 꽉 참)
+  const maxVol = volumeTop(candles.map((c) => c.notional ?? c.volume * c.close));
   const h = hover == null ? null : candles[hover];
-  const ticks = niceTicks(range[0], range[1], 6);
+  const ticks = niceTicks(range[0], range[1], 7);
   const xs = [0, 0.25, 0.5, 0.75, 1].map((f) =>
     Math.min(candles.length - 1, Math.round(f * (candles.length - 1))),
   );
@@ -118,7 +119,7 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
             <g className="growY">
               {candles.map((c, i) => {
                 const v = c.notional ?? c.volume * c.close;
-                const bh = (v / maxVol) * (VH - 4);
+                const bh = Math.min(1, v / maxVol) * (VH - 4);
                 return (
                   <rect
                     key={c.minute_start}

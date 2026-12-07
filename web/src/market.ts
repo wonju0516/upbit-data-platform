@@ -63,6 +63,13 @@ export function withChange(markets: Market[]): Row[] {
   return markets.map((m) => ({ ...m, pct: changePct(m.closes_60m) }));
 }
 
+/** 거래량 막대의 위 끝: 95% 위치 값(값이 적으면 최대값). 0 이하만 있으면 1. */
+export function volumeTop(values: number[]): number {
+  const v = values.filter((x) => Number.isFinite(x) && x > 0).sort((a, b) => a - b);
+  if (v.length === 0) return 1;
+  return v[Math.min(v.length - 1, Math.floor(v.length * 0.95))];
+}
+
 /** 시장 폭: 60분 변동 방향별 마켓 수. */
 export function breadth(rows: Row[]): { up: number; flat: number; down: number } {
   const out = { up: 0, flat: 0, down: 0 };

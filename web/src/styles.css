@@ -60,6 +60,11 @@ body {
   padding: 0;
 }
 
+/* 사이드바 데이터 신선도 막대: 세로 flex에서 높이가 0이 되지 않게 */
+.usage .bar {
+  flex: none;
+}
+
 /* 상단 바 */
 .crumbs a:hover {
   color: var(--ink);
@@ -78,6 +83,10 @@ body {
 }
 .pill:focus-within {
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* 버튼 글자가 좁은 카드에서 두 줄로 꺾이지 않게 */
+.btn {
+  white-space: nowrap;
 }
 .btn.sm {
   height: 34px;
@@ -125,7 +134,7 @@ body {
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
 }
 .g-bottom {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .g-half {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -293,7 +302,7 @@ body {
 .star {
   width: 32px;
   height: 32px;
-  display: grid;
+  display: inline-grid;
   place-items: center;
   border: 0;
   border-radius: 10px;
