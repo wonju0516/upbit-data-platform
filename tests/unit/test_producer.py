@@ -102,6 +102,22 @@ class TicksTest(unittest.TestCase):
         mid = T - T % DAY
         self.assertEqual(pr.utc_days(mid - 9_000, mid - 2_500), [(self.day(mid - 1), None)])
 
+    def test_parse_rows_keeps_volume_text(self):
+        # 14 T-024: float를 거치면 바뀌는 19자리 수량이 원문 그대로 남아야 한다
+        body = b'[{"timestamp":1,"trade_volume":1139344262.29508196}, {"timestamp":2,"x":1}]'
+        rows = pr.parse_rows(body)
+        self.assertEqual(rows[0].raw, b'{"timestamp":1,"trade_volume":1139344262.29508196}')
+        self.assertEqual(rows[1]["timestamp"], 2)
+        old = json.dumps(json.loads(body)[0], separators=(",", ":")).encode()
+        self.assertNotEqual(old, rows[0].raw)  # 고치기 전 경로는 값이 바뀜
+        self.assertEqual(pr.row_bytes(rows[0]), rows[0].raw)
+        self.assertEqual(pr.parse_rows(b" [ ] "), [])
+
+    def test_parse_rows_rejects_broken_body(self):
+        for bad in (b'{"a":1}', b"[1]", b"[{}", b"[{},]", b"[{} {}]", b"[,{}]", b"[{}] x"):
+            with self.assertRaises(ValueError, msg=bad):
+                pr.parse_rows(bad)
+
     def test_in_window_uses_margin(self):
         rows = [{"timestamp": t} for t in (997, 1000, 1500, 2000, 2003)] + [{"x": 1}]
         got = pr.in_window(rows, 1000, 2000, margin_ms=2)
@@ -161,10 +177,12 @@ class SpoolTest(unittest.TestCase):
 class FakeSink:
     def __init__(self):
         self.out = []
+        self.raw = []
         self.settled = 0
 
     def send(self, topic, key, value):
         self.out.append((topic, json.loads(value)))
+        self.raw.append((topic, value))
 
     def settle(self):
         self.settled += 1
@@ -244,6 +262,23 @@ class GapSurvivesRestartTest(unittest.TestCase):
             got = [v["payload"]["timestamp"] for t, v in c.sink.out if t == pr.TOPICS["trade"]]
             self.assertEqual(got, [T - 59_000, T - 3_000, T + 1_000])
             self.assertEqual(c.sink.gaps()[0]["gap_start_ms"], T)  # 기록은 그대로
+
+        asyncio.run(go())
+
+    def test_backfill_sends_rest_text_unchanged(self):
+        async def go():
+            c = self.make()
+            body = (
+                f'[{{"market":"KRW-BTT","timestamp":{T},"sequential_id":7,'
+                '"trade_volume":1139344262.29508196}]'
+            ).encode()
+            c._ticks = lambda *a: pr.parse_rows(body)
+            rec = pr.gap_record("p", None, "trade", T, T + 5_000, "SERVER_CLOSE")
+            c.backfilling.append(rec)
+            await c.backfill(rec)
+            sent = [v for t, v in c.sink.raw if t == pr.TOPICS["trade"]]
+            self.assertEqual(len(sent), 1)
+            self.assertIn(b'"payload":' + body[1:-1] + b"}", sent[0])
 
         asyncio.run(go())
 

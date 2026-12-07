@@ -148,6 +148,65 @@ def ticks_params(
     return p
 
 
+class RawRow(dict):
+    """REST 응답의 한 행. 값은 dict로 읽고, 보낼 때는 받은 원문(.raw)을 그대로 쓴다."""
+
+    raw: bytes
+
+
+def parse_rows(body: bytes) -> list[RawRow]:
+    """JSON 배열을 행마다 원문과 함께 나눈다(14 T-024).
+
+    json.loads 뒤 json.dumps로 다시 쓰면 체결 수량이 float를 거쳐 유효 숫자 약 17자리를 넘는
+    값이 바뀐다(예: 1139344262.29508196 → 1139344262.2950819). 웹소켓처럼 원문을 넘긴다.
+    """
+    s = body.decode()
+    dec = json.JSONDecoder()
+    i = 0
+    while i < len(s) and s[i].isspace():
+        i += 1
+    if not s.startswith("[", i):
+        raise ValueError("JSON 배열이 아님")
+    i += 1
+    out: list[RawRow] = []
+    expect_item = True
+    while True:
+        while i < len(s) and s[i].isspace():
+            i += 1
+        if i >= len(s):
+            raise ValueError("배열이 끝나지 않음")
+        if s[i] == "]":
+            if expect_item and out:
+                raise ValueError("쉼표 뒤에 값이 없음")
+            break
+        if s[i] == ",":
+            if expect_item:
+                raise ValueError("빈 값")
+            expect_item = True
+            i += 1
+            continue
+        if not expect_item:
+            raise ValueError("쉼표가 없음")
+        obj, j = dec.raw_decode(s, i)
+        if not isinstance(obj, dict):
+            raise ValueError("행이 객체가 아님")
+        row = RawRow(obj)
+        row.raw = s[i:j].encode()
+        out.append(row)
+        i, expect_item = j, False
+    if s[i + 1 :].strip():
+        raise ValueError("배열 뒤에 다른 값")
+    return out
+
+
+def row_bytes(r: dict) -> bytes:
+    """보낼 원문. parse_rows로 읽은 행은 받은 그대로, 그 밖(시험용 dict)은 JSON으로."""
+    raw = getattr(r, "raw", None)
+    if raw is not None:
+        return raw
+    return json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode()
+
+
 def in_window(rows: list[dict], start_ms: int, end_ms: int, margin_ms: int = 2000) -> list[dict]:
     """공백 구간(앞뒤 여유 포함)에 체결된 행만. REST의 timestamp는 체결 시각(ms)."""
     lo, hi = start_ms - margin_ms, end_ms + margin_ms
@@ -602,7 +661,7 @@ class Collector:
                         break
                     t = now_ms()
                     for r in in_window(rows, start, end):
-                        raw = json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode()
+                        raw = row_bytes(r)
                         self.sink.send(
                             TOPICS["trade"],
                             code,
@@ -645,7 +704,7 @@ class Collector:
     def _get_ticks(self, code: str, params: dict) -> list[dict] | None:
         for i in range(3):
             try:
-                return json.loads(http_get(TICKS_URL, params))
+                return parse_rows(http_get(TICKS_URL, params))
             except urllib.error.HTTPError as e:
                 if e.code == 429:
                     time.sleep(1 + i)
