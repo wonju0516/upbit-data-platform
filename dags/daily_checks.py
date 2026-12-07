@@ -23,6 +23,9 @@ JOBS = (
     "vacuum_daily",
 )
 SCHEDULE = "30 10 * * *"
+# 첫 구간 시작. 켤 때 지난 날짜(12-02~12-05)를 몰아서 다시 돌리지 않게 12-06부터 잡는다.
+# 이 시각부터 하루 뒤(12-07 10:30)에 처음 돌고 대상은 12-06이다.
+FIRST_INTERVAL_START = datetime(2026, 12, 6, 10, 30, tzinfo=KST)
 
 
 def target_date(interval_end: datetime) -> str:
@@ -108,7 +111,9 @@ else:
     with DAG(
         dag_id="upbit_daily_checks",
         schedule=CronDataIntervalTimetable(SCHEDULE, timezone="Asia/Seoul"),
-        start_date=pendulum.datetime(2026, 12, 2, 10, 30, tz="Asia/Seoul"),
+        start_date=pendulum.datetime(
+            *FIRST_INTERVAL_START.timetuple()[:5], tz="Asia/Seoul"
+        ),
         catchup=True,
         max_active_runs=1,
         max_active_tasks=1,

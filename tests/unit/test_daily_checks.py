@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 from contextlib import nullcontext, redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -64,6 +64,11 @@ class DailyPlanTest(unittest.TestCase):
         )
         self.assertIn("2026-12-02 / gold", msg)
         self.assertNotIn("secret-value", msg)
+
+    def test_first_run_targets_1206_not_older_days(self):
+        first_end = dc.FIRST_INTERVAL_START + timedelta(days=1)
+        self.assertEqual(dc.target_date(first_end), "2026-12-06")
+        self.assertGreaterEqual(dc.FIRST_INTERVAL_START.date().isoformat(), "2026-12-06")
 
     def test_optional_airflow_is_not_required(self):
         if importlib.util.find_spec("airflow") is None:
