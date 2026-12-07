@@ -139,6 +139,9 @@ def job_args(job: str, a) -> list[str]:
         return [
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts", "--action=dv",
         ]  # fmt: skip
+    if job == "ml-v1":  # 손으로만: dev Gold로 학습셋을 만들고 MLlib 기준선·모델 평가(05 3절)
+        start = getattr(a, "start", "") or a.date
+        return ["/app/ml/v1_first.py", f"--lake={LAKE}", f"--from={start}", f"--to={a.date}"]
     if job == "compact_gold":  # 일일 배치: gold_recompute 뒤 Gold 사실 표의 그날만 합침(T-023)
         return [
             "/app/pipelines/compact.py", f"--lake={LAKE}", "--contracts=/contracts",
@@ -221,7 +224,7 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
         return f"{win_root}\\{sub}:{dst}:ro"
 
     # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
-    writers = ("recon_row_count", "compact", "gold_stream")
+    writers = ("recon_row_count", "compact", "gold_stream", "/ml/")
     user = "spark" if job and any(x in job[0] for x in writers) else "0"
     compact = bool(job and job[0].endswith("/compact.py"))
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
@@ -234,6 +237,7 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
         "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
         "-v", vol("docker\\hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
         "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
+        "-v", vol("features", "/app/features"), "-v", vol("ml", "/app/ml"),
         "-v", f"{win_root}\\data\\recon:/recon:rw",
         "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *spark, *job,
     ]  # fmt: skip
@@ -318,6 +322,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "vacuum_daily",
             "compact_gold",
             "gold_dv",
+            "ml-v1",
             "gold_recompute",
             "retention",
         ],
@@ -330,6 +335,7 @@ def main_locked(argv: list[str] | None = None) -> int:
         ),
     )
     ap.add_argument("--partial", action="store_true", help="gold: 아직 만드는 날")
+    ap.add_argument("--start", default="", help="ml-v1: 학습 기간 첫 날")
     ap.add_argument("--since", default="", help="rest-backfill-check: 이 UTC 시각 뒤 보충만(ISO)")
     ap.add_argument(
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"

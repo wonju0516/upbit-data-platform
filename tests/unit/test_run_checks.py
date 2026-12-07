@@ -47,6 +47,9 @@ class RunChecksTest(unittest.TestCase):
             rc.job_args("compact_gold", a)[3:],
             ["--before=2026-12-03", "--from=2026-12-02", "--verify", "--gold"],
         )
+        a.start = "2026-11-29"
+        self.assertEqual(rc.job_args("ml-v1", a)[2:], ["--from=2026-11-29", "--to=2026-12-02"])
+        self.assertIn("C:\\repo\\ml:/app/ml:ro", rc.docker_cmd("C:\\repo", rc.job_args("ml-v1", a)))
         a.since = "2026-12-07T05:01:00"
         self.assertEqual(rc.job_args("rest-backfill-check", a)[-1], "--since=2026-12-07T05:01:00")
         self.assertIn("C:\\repo\\tests:/tests:ro", rc.docker_cmd("C:\\repo", []))
