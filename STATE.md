@@ -38,7 +38,7 @@
   1. **ML walk-forward**: `ml/build_dataset.py`가 지금은 70/15/15 한 번 나누기. 하루씩 밀며(예: 11-29~12-03 학습 → 12-04 시험, … ) 여러 번 평가하고, 계획 정지 구간(12-04 22:05~12-06 01:30 UTC)을 시험에서 뺄지 정함. 노트북 학습은 `docker run --rm --memory 6g --cpus 8 -v /opt/upbit/mldata:/data upbit-ml:local --data /data/<버전> --rounds 60`(회차 고정, val로 멈추면 5그루에서 멈춤 — 10 한계)
   2. **전체 마켓**: 지금은 16마켓(드라이버 메모리). 피처 계산을 Spark 분산(마켓별 groupBy + applyInPandas 없이 mapPartitions)으로 옮겨야 함
   3. **PC→노트북 전송**: 지금은 Mac을 거쳐 tar로 옮김(14.0MB, 시간 따로 안 잼). 정식 경로(예: PC에서 노트북으로 scp)와 시간 측정 필요
-  4. **Kafka UI(kafbat/kafka-ui) 검토 끝, 도입은 사용자 승인 필요**: v1.5.1(11-20, 공개 2주 지남, Kafka 4.3 지원), Java 25가 이미지 안에 있어 우리 쪽 Java와 무관. 브로커가 `localhost:29092`로 광고해 PC 밖에서는 못 붙으니 PC compose 네트워크 안(`kafka-1:19092`)에서 돌리고 화면만 PC Tailscale 주소로. 메모리 상한 512MB 정도(PC 커밋 84%, 90%까지 약 2.2GB). Spark는 소비자 그룹을 안 써서 UI의 consumer lag에는 Bronze 밀림이 안 보임(지금 exporter가 체크포인트로 잼) — 토픽·메시지·칸·ISR 보기용. PC ssh 세션에서는 `docker pull`이 안 됨(T-021)이라 노트북에서 받아 `docker save | load` 또는 사용자가 PC 화면에서 받음
+  4. **Kafka UI 도입 끝(M85)**: Tailscale 기기에서 PC 주소 9103. 읽기 전용
   5. 12-08 10:30 일일 배치에서 `compact_gold`(Gold 그날 칸 합치기)·VACUUM 뒤 Gold 크기 확인(M79)
 - **12-07 끝남(사용자 승인 '배포하고 gold 해결'):** T-024 수집기 배포(M78), Gold 삭제 벡터 운영 적용(M79), 노트북 DAG에 `compact_gold` 반영. **확인할 것**: ① 12-08 10:30 일일 배치에서 `compact_gold`가 12-07 칸의 작은 파일을 합치는지·VACUUM 뒤 Gold 크기 ② 자릿수 긴 수량이 든 실제 끊김 보충에서 `rest_backfill_check` PASS ③ 12-07 공식 캔들 대사에서 배포(05:01 UTC) 뒤 반올림 차이 0
 - **ML 다음(09 M80 뒤):** ① 하루씩 밀며 여러 번 평가(walk-forward)로 0.427이 기간 운인지 확인 ② 마켓 선정을 train 기간만으로 ③ 전체 마켓(드라이버 메모리 때문에 Spark로 피처 계산 옮김) ④ 과거 REST 캔들(09 6절)로 기간 늘리기 ⑤ 보정(확률 과신) 손보기
@@ -90,6 +90,7 @@
 
 | 날짜 | 결정 | 근거 |
 |---|---|---|
+| 2026-12-07 | **확정(사용자 '도입해')**: Kafka UI(kafbat v1.5.1)를 PC 모니터링 compose에 읽기 전용으로 두고 tailscale serve 9103(tailnet만)으로 본다. 끄기: `docker compose -p upbit-monitor -f docker/monitor/pc.yml stop kafka-ui`, `tailscale serve --tcp 9103 off` | 09 M85 |
 | 2026-12-07 | **확정(사용자 "이대로 진행")**: ML은 학습셋을 PC Spark(`ml/build_dataset.py`)로 만들고 Parquet 한 파일만 노트북으로 보내 학습 컨테이너(`docker/ml`, LightGBM)로 학습한다. Spark MLlib GBT는 같은 학습셋 비교용. 마켓은 train 안쪽(앞 60% 시간) 거래대금으로만 고름 | 09 서버 배치, M82~M84 |
 | 2026-12-07 | **제안**: 공식 캔들 대사 기준은 06 그대로(반올림 차이도 불일치). 사용자가 승인했던 '반올림=일치' 변경은 원인 확인 뒤 되돌림 — 차이는 우리 REST 보충의 float 변환이었음. 수집기를 고쳐(`11a123d`) 배포하면 새 보충분에서는 0이어야 함 | 09 M77, 14 T-024, 13 C-036 |
 | 2026-12-07 | Airflow 일일 배치를 켬(사용자 "체크하고 airflow 실행해"). **제안**: VACUUM만 앞 검사 결과와 상관없이 돌고(`all_done`), 첫 구간은 12-06부터(지난 날 몰아 돌리기 막음). 되돌리려면 `dags/daily_checks.py` `ALWAYS_RUN`·`FIRST_INTERVAL_START` | 14 T-023 |
@@ -155,6 +156,7 @@
 
 ## 최근 변경
 
+- 2026-12-07 · Claude · Kafka UI(kafbat v1.5.1) 도입: PC 모니터링 compose에 읽기 전용, tailscale serve 9103, 321MiB · 09 M85. **잘못한 것**: Kafka 화면 도구를 먼저 제안하지 않음(사용자 지적), ssh 따옴표 명령이 Windows cmd에서 또 깨짐(C-002 재발, heredoc로 다시)
 - 2026-12-07 · Claude · ML 다시: 마켓을 train 기간으로만 골라 학습셋 ds-20261207-0635(PC Spark 45.7초, 14.0MB) → 노트북 학습 컨테이너 LightGBM 60회차 test PR-AUC 0.469·Brier 0.118(학습 0.36초), 같은 학습셋 Spark GBT 0.459·0.121(학습 18.1초). 학습 중 PC 수집 지연·Kafka 밀림 늘지 않음 · 09 M82~M84, 10. val로 멈추면 5그루에서 멈추는 문제(기간 차이) 발견 → 회차 고정. Kafka UI 검토(도입은 승인 대기)
 - 2026-12-07 · Claude · 웹을 새 시안(`tokens-and-motion.css`)으로 교체: 시안 CSS 그대로 + 화면 4개를 시안 구조로(개요 BTC 캔들·상승 마켓 추이·시장 폭·스프레드, 마켓 KPI·툴바·16행, 상세 캔들 툴팁·스프레드·불균형·1~5호가, 설정). 글꼴 Urbanist·Noto Sans KR을 앱에 넣음(외부 글꼴 규칙 없앰, 사용자), 마켓 아이콘은 코드 글자 타일이라 새 상장도 자동. API에 스프레드·캔들 거래대금 칸. 노트북 8081에서 실제 데이터로 검색·정렬·필터·관심·상세·설정·1280px 확인 뒤 8080 배포. **잘못한 것**: 진행 설명을 또 영어로 쓰고 웹 작업 중 질문을 너무 많이 함(13 C-037 재발)
 - 2026-12-07 · Claude · 수집기 T-024 배포(보충 1,600건·실패 0, REST 보충 16건이 공식 체결과 ID·가격·수량 같음, 다만 자릿수 긴 수량은 없었음) · 09 M78. Gold 삭제 벡터: 호가 표 시험 0.054배 뒤 저장 앱 30.7초 멈추고 운영 적용, MERGE 한 번 쓰기 약 2.5~4.4MB→0.03MB · M79. 일일 배치에 `compact_gold`(Gold 그날 칸 합치기, VACUUM 앞) 추가·노트북 반영. ML 첫 실험(`ml/v1_first.py`, MLlib을 py4j로): test PR-AUC GBT 0.427·로지스틱 0.348·기준선 0.172 · M80. **잘못한 것**: 진행 설명을 또 영어로 씀 · 13 C-037
