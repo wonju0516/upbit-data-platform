@@ -2,8 +2,7 @@
 
 하루는 UTC 날짜(한국 시각 오전 9시 시작)이고 결과는 --out/<날짜>.json 에 적는다.
 판정(06 문서 1절): OHLC가 모두 같고 거래량 차이가 1e-8 미만. 공식에 없는 분은 우리도 없어야 한다.
-rounded는 OHLC가 같고 거래량만 비율 1e-15 이하로 다른 분(공식 응답의 자릿수 한계)으로,
-일치로 보되 따로 센다(사용자 확정 2026-12-07, 09 M37).
+rounded는 OHLC가 같고 거래량만 비율 1e-15 이하로 다른 분으로, 일치에 넣지 않고 원인 분류로만 센다.
 그 마켓의 그 분에 공백(has_gap)이 기록돼 있으면 gap_missing으로 따로 센다.
 일치율은 마켓 × 1시간 칸으로도 본다(09 9-2절 P2).
 """
@@ -94,8 +93,8 @@ def judge(mine, off, gap_minutes, t0):
             continue
         h["official"] += 1
         verdict = compare(mine[t], off[t]) if t in mine else "missing"
-        if verdict in ("match", "rounded"):
-            h[verdict] += 1
+        if verdict == "match":
+            h["match"] += 1
         elif verdict == "missing" and t in gap_minutes:
             h["gap_missing"] += 1
         else:
@@ -177,7 +176,7 @@ def main():
                 hours[h][k] += v
             judged = c["official"] - c["gap_missing"]
             if judged:
-                cells.append([market, h, c["match"] + c["rounded"], judged])
+                cells.append([market, h, c["match"], judged])
         for t, why in wrong:
             mine = [str(x) for x in ours.get(market, {}).get(t, ())]
             bad.append([market, t, why, mine, [str(x) for x in off.get(t, ())]])
