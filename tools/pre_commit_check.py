@@ -1,13 +1,15 @@
 """pre-commit 검사 (docs/RULES.md 3.4절). 인덱스(커밋될 내용)를 본다.
 
 막는 것: 5MB 초과, 데이터·모델 바이너리, 금지 경로, 비밀값 모양,
-.ipynb 출력 셀, 원장 append-only 위반.
+.ipynb 출력 셀, 원장 append-only 위반, Python 린트·포맷(ruff, verify.sh 1·2단계와 같은 폴더).
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -99,6 +101,32 @@ def check_content(path: str, data: bytes) -> list[str]:
     return errors
 
 
+# verify.sh 1·2단계와 같은 폴더. 2026-12-07 포맷 실패가 커밋된 것을 막는다(13 C-033).
+RUFF_DIRS = ("tools/", "tests/", "pipelines/", "docker/", "ingest/", "dags/", "api/")
+
+
+def find_ruff(root: Path) -> str | None:
+    local = root / ".venv" / "bin" / "ruff"
+    return str(local) if local.exists() else shutil.which("ruff")
+
+
+def check_python(path: str, data: bytes, ruff: str | None, cwd: Path) -> list[str]:
+    """커밋될 내용(인덱스)을 ruff check·format --check에 표준 입력으로 넣어 본다."""
+    if not path.endswith(".py") or not path.startswith(RUFF_DIRS) or ruff is None:
+        return []
+    errors = []
+    for args, what in ((["check"], "린트"), (["format", "--check"], "포맷")):
+        r = subprocess.run(
+            [ruff, *args, "--stdin-filename", path, "-"],
+            input=data,
+            capture_output=True,
+            cwd=cwd,
+        )
+        if r.returncode != 0:
+            errors.append(f"{path}: ruff {what} 실패 (`ruff {' '.join(args)} {path}`로 확인)")
+    return errors
+
+
 def check_ledger(index_text: str | None, head_text: str | None) -> list[str]:
     if index_text is None:
         return []
@@ -108,12 +136,18 @@ def check_ledger(index_text: str | None, head_text: str | None) -> list[str]:
 def main() -> int:
     errors: list[str] = []
     files = gitutil.staged_files()
+    root = Path(__file__).resolve().parent.parent
+    ruff = find_ruff(root)
+    if ruff is None and any(f.endswith(".py") for f in files):
+        print("[pre-commit] ruff 없음: 린트·포맷 검사를 건너뜀(CI에서 다시 봄)", file=sys.stderr)
     for path in files:
         errors += check_path(path)
         if gitutil.staged_size(path) > MAX_BYTES:
             errors.append(f"{path}: 5MB를 넘습니다")
             continue
-        errors += check_content(path, gitutil.staged_bytes(path))
+        data = gitutil.staged_bytes(path)
+        errors += check_content(path, data)
+        errors += check_python(path, data, ruff, root)
     if ledger.LEDGER_PATH in files:
         errors += check_ledger(
             gitutil.show(f":{ledger.LEDGER_PATH}"), gitutil.show(f"HEAD:{ledger.LEDGER_PATH}")

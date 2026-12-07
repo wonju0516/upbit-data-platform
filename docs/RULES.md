@@ -116,7 +116,7 @@ scope 목록은 `tools/check_commit_msg.py`, `.githooks/commit-msg`, 이 표 세
 | 장치 | 검사 |
 |---|---|
 | `commit-msg` 훅 | 제목 형식 · type/scope 목록 · 72자 · 마침표 · 빈 줄 · 필수 트레일러 · sha256 형식 · `Run-Id`/`Invalidates`가 원장에 실재(인덱스 기준) · record 커밋에 코드 섞임 |
-| `pre-commit` 훅 | 5MB 초과 · 데이터·모델 바이너리 · 금지 경로(`data/`, `_private/`, `.env`) · 비밀값 모양 · `.ipynb` 출력 셀 · 원장 append-only |
+| `pre-commit` 훅 | 5MB 초과 · 데이터·모델 바이너리 · 금지 경로(`data/`, `_private/`, `.env`) · 비밀값 모양 · `.ipynb` 출력 셀 · 원장 append-only · Python 린트·포맷(ruff, verify 1·2단계와 같은 폴더, 커밋될 내용 기준) |
 | CI | 위 검사 + 테스트를 다시 돌림. 실패하면 이슈를 자동으로 만듦 |
 | `verify.sh` | 커밋 전에 한 번에: 린트(Ruff) → 포맷 → 테스트 → 원장과 09의 측정·06의 시험 연결 → 웹(ESLint·Prettier·`tsc`·Vitest) → push 안 한 커밋 메시지 |
 

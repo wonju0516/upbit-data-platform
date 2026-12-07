@@ -164,3 +164,29 @@ class PreCommitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ROOT = Path(__file__).resolve().parents[2]
+RUFF = pcc.find_ruff(ROOT)
+
+
+@unittest.skipIf(RUFF is None, "ruff 미설치")
+class PreCommitRuffTest(unittest.TestCase):
+    def check(self, path, src):
+        return pcc.check_python(path, src.encode(), RUFF, ROOT)
+
+    def test_clean_code_passes(self):
+        self.assertEqual(self.check("tools/x.py", "X = 1\n"), [])
+
+    def test_unformatted_code_is_rejected(self):
+        errs = self.check("dags/x.py", "X = f(\n    1\n)\n")
+        self.assertTrue(any("포맷" in e for e in errs), errs)
+
+    def test_lint_error_is_rejected(self):
+        errs = self.check("pipelines/x.py", "import os\n")
+        self.assertTrue(any("린트" in e for e in errs), errs)
+
+    def test_other_paths_and_missing_ruff_are_skipped(self):
+        self.assertEqual(self.check("web/x.py", "import os\n"), [])
+        self.assertEqual(self.check("docs/x.md", "import os\n"), [])
+        self.assertEqual(pcc.check_python("tools/x.py", b"import os\n", None, ROOT), [])
