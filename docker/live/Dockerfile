@@ -10,5 +10,6 @@ RUN grep -E '^(confluent-kafka|psycopg\[binary\])==' env/requirements.txt > /tmp
  && useradd -u 1000 -m live
 COPY api/schema.sql api/schema.sql
 COPY pipelines/serve_live.py pipelines/serve_live.py
+COPY pipelines/serve_live_1m.py pipelines/serve_live_1m.py
 USER live
 ENTRYPOINT ["python", "pipelines/serve_live.py"]

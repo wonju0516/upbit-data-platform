@@ -84,3 +84,38 @@ CREATE TABLE IF NOT EXISTS serve_prediction (
     PRIMARY KEY (market, minute_start)
 );
 CREATE INDEX IF NOT EXISTS serve_prediction_minute ON serve_prediction (minute_start);
+
+-- 실시간 1분 집계(검증 전, pipelines/serve_live_1m.py, 2026-12-08 제안). Kafka 체결·호가를 Gold와 같은 규칙으로
+-- 분이 끝나고 몇 초 뒤에 쓴다. 확정 표(serve_candle_1m·serve_orderbook_1m)에 같은 분이 들어오면 그쪽이 우선. 3시간 보관
+CREATE TABLE IF NOT EXISTS serve_candle_1m_live (
+    market        TEXT        NOT NULL,
+    minute_start  TIMESTAMPTZ NOT NULL,
+    open          NUMERIC(24, 8)  NOT NULL,
+    high          NUMERIC(24, 8)  NOT NULL,
+    low           NUMERIC(24, 8)  NOT NULL,
+    close         NUMERIC(24, 8)  NOT NULL,
+    volume        NUMERIC(38, 12) NOT NULL,
+    buy_volume    NUMERIC(38, 12) NOT NULL,
+    trade_count   INTEGER     NOT NULL,
+    is_filled     BOOLEAN     NOT NULL,
+    has_gap       BOOLEAN     NOT NULL,
+    synced_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (market, minute_start)
+);
+CREATE INDEX IF NOT EXISTS serve_candle_1m_live_minute ON serve_candle_1m_live (minute_start);
+
+CREATE TABLE IF NOT EXISTS serve_orderbook_1m_live (
+    market              TEXT        NOT NULL,
+    minute_start        TIMESTAMPTZ NOT NULL,
+    spread_bps_avg      DOUBLE PRECISION,
+    spread_bps_max      DOUBLE PRECISION,
+    imbalance_close     DOUBLE PRECISION,
+    imbalance_avg       DOUBLE PRECISION,
+    bid_size_l1_5_close NUMERIC(36, 12),
+    ask_size_l1_5_close NUMERIC(36, 12),
+    snapshot_count      INTEGER     NOT NULL,
+    last_event_at       TIMESTAMPTZ NOT NULL,
+    synced_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (market, minute_start)
+);
+CREATE INDEX IF NOT EXISTS serve_orderbook_1m_live_minute ON serve_orderbook_1m_live (minute_start);

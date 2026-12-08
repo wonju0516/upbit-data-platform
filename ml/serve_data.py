@@ -20,6 +20,11 @@ ORDERBOOK_SQL = (
     "imbalance_avg, bid_size_l1_5_close, ask_size_l1_5_close FROM serve_orderbook_1m "
     "WHERE minute_start >= %(since)s AND minute_start < %(until)s AND NOT (market = ANY(%(skip)s))"
 )
+# 실시간 1분 집계 표(pipelines/serve_live_1m.py). 확정 표와 칸 순서가 같아 merge_rows로 합친다
+LIVE_CANDLE_SQL = CANDLE_SQL.replace("FROM serve_candle_1m ", "FROM serve_candle_1m_live ")
+LIVE_ORDERBOOK_SQL = ORDERBOOK_SQL.replace(
+    "FROM serve_orderbook_1m ", "FROM serve_orderbook_1m_live "
+)
 CANDLE_COLS = (
     "market",
     "minute_start",
@@ -56,6 +61,12 @@ def _num(v):
 
 def _utc(t: datetime) -> datetime:
     return t.replace(tzinfo=UTC) if t.tzinfo is None else t.astimezone(UTC)
+
+
+def merge_rows(confirmed, live) -> list:
+    """확정 행과 실시간 행을 (market, minute_start)로 합친다. 같은 분이면 확정 행을 쓴다."""
+    have = {(r[0], _utc(r[1])) for r in confirmed}
+    return list(confirmed) + [r for r in live if (r[0], _utc(r[1])) not in have]
 
 
 def to_candles(rows) -> dict[str, list[dict]]:

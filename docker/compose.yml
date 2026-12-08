@@ -345,6 +345,19 @@ services:
       options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
 
+  # 실시간 1분 집계: Kafka 체결·호가 → 노트북 serve_*_1m_live, 분이 끝나고 몇 초 뒤(2026-12-08 제안).
+  # serve-live와 같은 이미지·접속 정보 파일을 물려받고 실행 파일만 다르다
+  serve-live-1m:
+    extends: {service: serve-live}
+    container_name: upbit-serve-live-1m
+    entrypoint: ["python", "pipelines/serve_live_1m.py"]
+    command:
+      - --bootstrap=kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --every=2
+      - --grace=5
+      - --schema=/app/api/schema.sql
+    mem_limit: 384m
+
   # ZooKeeper 3대: Spark master 중 누가 일할지 정한다. 새 이미지 없이 hadoop 이미지 안의 ZooKeeper를 쓴다 (09 M34·M56)
   zk-perms:
     image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529

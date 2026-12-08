@@ -42,6 +42,23 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(len(sd.to_books(rows)["KRW-XRP"]), 1)
 
 
+class MergeTest(unittest.TestCase):
+    def test_confirmed_wins_and_live_fills_newer_minutes(self):
+        confirmed = [crow("KRW-BTC", 0, close=100.0)]
+        aware = T0.replace(tzinfo=UTC)
+        live = [
+            ("KRW-BTC", aware, 1, 1, 999.0, 1, 1, 1, False),  # 같은 분(시간대 달라도): 확정이 이김
+            ("KRW-BTC", aware + M, 1, 1, 101.0, 1, 1, 1, False),
+        ]
+        out = sd.merge_rows(confirmed, live)
+        self.assertEqual([r[4] for r in out], [100.0, 101.0])
+
+    def test_live_sql_reads_live_tables_with_same_columns(self):
+        self.assertIn("FROM serve_candle_1m_live ", sd.LIVE_CANDLE_SQL)
+        self.assertIn("FROM serve_orderbook_1m_live ", sd.LIVE_ORDERBOOK_SQL)
+        self.assertEqual(sd.LIVE_CANDLE_SQL.split("FROM")[0], sd.CANDLE_SQL.split("FROM")[0])
+
+
 class NormTest(unittest.TestCase):
     def rows(self):
         return [

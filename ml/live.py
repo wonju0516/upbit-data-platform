@@ -1,6 +1,7 @@
 """노트북 1분 예측(05 6·7절, 09 9절 B안): 화면 DB 최근 90분 → v2 피처 → 모델 → serve_prediction.
 
-Gold를 거친 분 표를 쓰므로 예측은 확정 캔들이 들어온 가장 최근 분(평소 4~5분 전, 09 M72) 기준이다.
+확정 분 표(Gold 경로, 평소 4~5분 늦음, 09 M72)에 실시간 1분 집계(serve_*_1m_live)를 덧붙여, 예측은
+분이 끝나고 몇 초 뒤 기준이다. 같은 분이 확정되면 확정 값을 쓴다. --no-live면 확정 분 표만 쓴다.
 모델 파일은 ml/train_daily.py가 바꾸며, current.json이 바뀌면 다시 읽는다.
 """
 
@@ -24,18 +25,20 @@ import v2  # noqa: E402
 KEEP_DAYS = 30
 
 
-def predict_once(conn, bundle, now: datetime) -> dict:
+def _rows(conn, sql: str, live_sql: str, p: dict, live: bool) -> list:
+    rows = conn.execute(sql, p).fetchall()
+    return sd.merge_rows(rows, conn.execute(live_sql, p).fetchall()) if live else rows
+
+
+def predict_once(conn, bundle, now: datetime, live: bool = True) -> dict:
     import numpy as np
 
     until = now.replace(second=0, microsecond=0)
     p = {"since": until - timedelta(minutes=90), "until": until, "skip": list(plan.STABLECOINS)}
     known = set(bundle["norm"]["scale"])
-    candles = {
-        m: v
-        for m, v in sd.to_candles(conn.execute(sd.CANDLE_SQL, p).fetchall()).items()
-        if m in known
-    }
-    books = sd.to_books(conn.execute(sd.ORDERBOOK_SQL, p).fetchall())
+    raw = _rows(conn, sd.CANDLE_SQL, sd.LIVE_CANDLE_SQL, p, live)
+    candles = {m: v for m, v in sd.to_candles(raw).items() if m in known}
+    books = sd.to_books(_rows(conn, sd.ORDERBOOK_SQL, sd.LIVE_ORDERBOOK_SQL, p, live))
     if v1.BTC not in candles:
         return {"skipped": "BTC 분 없음"}
     feats = {m: v2.market_features(candles[m], books.get(m)) for m in candles}
@@ -70,6 +73,7 @@ def main() -> int:
     ap.add_argument("--models-dir", default="/models")
     ap.add_argument("--every", type=int, default=60)
     ap.add_argument("--schema", default="", help="시작할 때 실행할 표 정의 SQL")
+    ap.add_argument("--no-live", action="store_true", help="실시간 1분 집계 없이 확정 분만")
     a = ap.parse_args()
     dsn = os.environ.get("UPBIT_SERVE_DSN")
     if not dsn:
@@ -91,7 +95,7 @@ def main() -> int:
                     bundle = joblib.load(os.path.join(a.models_dir, info["file"]))
                     loaded = info["version"]
                     print(f"MODEL {loaded}", flush=True)
-                out = predict_once(conn, bundle, datetime.now(UTC))
+                out = predict_once(conn, bundle, datetime.now(UTC), live=not a.no_live)
                 if time.time() - last_prune > 3600:
                     cut = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
                     conn.execute("DELETE FROM serve_prediction WHERE minute_start < %s", (cut,))
