@@ -89,6 +89,48 @@ upbit-data-platform/
 - `ml/train_wf.py --drop-stable --search|--models`: 스테이블코인 제외, 하이퍼파라미터 탐색(`ml/plan.py` SEARCH_GRID, 20개 이하를 `check_grid`로 막음), 다른 모델 비교. 결과는 노트북 학습셋 폴더의 `wf_result_<tag>.json`(git 밖).
 - `notes/07_ml_results.md`: ML 결과 요약(원장 run_id).
 
+## 컨테이너 지도 (2026-12-08 기준)
+
+이름의 `upbit-`는 뺐습니다. "언제"가 비어 있으면 늘 켜져 있습니다.
+
+### 집 PC (수집·저장·처리)
+
+| 컨테이너 | 하는 일 | 언제 |
+|---|---|---|
+| `collector` | 업비트 WebSocket에서 체결·호가·현재가를 받아 Kafka에 넣음(producer-a). 끊기면 체결을 REST로 채움 | |
+| `collector-b` | 두 번째 수집기 시험. `test-b.*` 토픽에만 씀(09 D7) | 시험 중 |
+| `kafka-1`~`3` | 메시지 창고 브로커 3대. 각자 컨트롤러도 겸함(KRaft) | |
+| `zk-1`~`3` | Spark master 둘 중 누가 일할지 정하는 투표(ZooKeeper) | |
+| `namenode` | HDFS의 목차. 어떤 파일 조각이 어느 DataNode에 있는지 기억 | |
+| `node-1`~`3` | **서버 한 대 역할만 하는 빈 컨테이너.** 이름과 주소(네트워크)만 가짐. 같은 번호의 DataNode와 worker가 이 주소를 함께 씀 | |
+| `datanode-1`~`3` | HDFS에 실제 데이터 조각을 저장(복제 3). 같은 번호 node의 주소를 씀 | |
+| `spark-master`, `spark-master-2` | Spark 작업을 worker에 나눠 줌. 하나만 일하고 하나는 대기 | |
+| `spark-worker-1`~`3` | Spark 계산을 실제로 하는 곳(코어 2·executor 1GB). 같은 번호 node의 주소를 씀 | |
+| `bronze` | 스트리밍 앱 드라이버. Kafka → Bronze → Silver → Gold를 1분마다 처리(이름만 bronze) | |
+| `serve-sync` | Gold 최근 30분을 노트북 화면 DB로 복사(확정 캔들) | |
+| `serve-live` | Kafka 현재가를 노트북 화면 DB로 2초마다 복사 | |
+| `serve-live-1m` | Kafka 체결·호가로 1분 캔들을 바로 만들어 화면 DB에(예측용, 분 끝 약 5초 뒤) | |
+| `exporter` | PC 상태(지연·밀림·표 신선도·메모리 등)를 Prometheus 형식으로 냄 | |
+| `cadvisor` | 컨테이너별 CPU·메모리를 냄 | |
+| `kafka-ui` | Kafka를 화면으로 보는 도구(읽기 전용) | |
+| `dc` | 일일 배치 단계마다 잠깐 뜨는 Spark 검사 컨테이너. 끝나면 지워짐 | 배치 때 |
+| `hdfs-init`·`kafka-init`·`*-perms` | 처음 한 번 폴더·토픽·권한을 만드는 일회용(꺼져 있는 게 정상) | 처음 한 번 |
+| `nightlog` | 예전 밤 시간 기록용(멈춰 둠) | 안 씀 |
+
+**node와 DataNode의 차이:** DataNode는 HDFS 프로그램(데이터 저장)이고, node는 프로그램 없이 "서버 한 대의 이름·주소"만 가진 빈 컨테이너입니다. 실제 서버라면 한 서버에 DataNode와 worker가 같이 있으므로, 그것을 흉내 내려고 둘이 같은 node의 주소를 쓰게 했습니다(09 M40·M105).
+
+### 노트북 (화면·모니터링·배치 지휘·학습)
+
+| 컨테이너 | 하는 일 |
+|---|---|
+| `serve-postgres` | 화면용 DB(PostgreSQL). 확정 캔들·현재가·실시간 1분·예측 |
+| `serve-api` | 화면 API와 웹 화면(FastAPI + React) |
+| `ml-live` | 1분마다 급변동 확률 예측 |
+| `ml-train` | 매일 11:40(KST) 재학습, 나을 때만 모델 교체 |
+| `prometheus` | PC·노트북 지표를 30초마다 모음 |
+| `grafana` | 대시보드와 경보(Discord로 보냄) |
+| `airflow-scheduler`·`airflow-api`·`airflow-dag-processor`·`airflow-postgres` | 매일 10:30 일일 배치를 PC에 시키는 지휘자 |
+
 ## Airflow 일일 배치 (코드 준비·미배포)
 
 - `dags/daily_checks.py`: 노트북 DAG와 Airflow 없이 읽는 순서·의존·날짜·명령 함수. 계산은 PC 실행기.
