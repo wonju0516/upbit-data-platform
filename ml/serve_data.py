@@ -1,0 +1,162 @@
+"""노트북 ML(09 9절 B안): 화면 DB 분 표 → features/v2 입력과 마켓별 정규화. 표준 라이브러리만.
+
+학습(ml/train_daily.py)과 1분 예측(ml/live.py)이 같은 함수를 써서 피처·정규화가 어긋나지 않게 한다.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import statistics
+from datetime import UTC, datetime, timedelta
+
+CANDLE_SQL = (
+    "SELECT market, minute_start, high, low, close, volume, buy_volume, trade_count, has_gap "
+    "FROM serve_candle_1m WHERE minute_start >= %(since)s AND minute_start < %(until)s "
+    "AND NOT (market = ANY(%(skip)s)) ORDER BY market, minute_start"
+)
+ORDERBOOK_SQL = (
+    "SELECT market, minute_start, last_event_at, spread_bps_avg, imbalance_close, spread_bps_max, "
+    "imbalance_avg, bid_size_l1_5_close, ask_size_l1_5_close FROM serve_orderbook_1m "
+    "WHERE minute_start >= %(since)s AND minute_start < %(until)s AND NOT (market = ANY(%(skip)s))"
+)
+CANDLE_COLS = (
+    "market",
+    "minute_start",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "buy_volume",
+    "trade_count",
+    "has_gap",
+)
+ORDERBOOK_COLS = (
+    "market",
+    "minute_start",
+    "last_event_at",
+    "spread_bps_avg",
+    "imbalance_close",
+    "spread_bps_max",
+    "imbalance_avg",
+    "bid_size_l1_5_close",
+    "ask_size_l1_5_close",
+)
+PREDICTION_UPSERT = (
+    "INSERT INTO serve_prediction (market, minute_start, prob, model_version, predicted_at) "
+    "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (market, minute_start) DO UPDATE SET "
+    "prob = EXCLUDED.prob, model_version = EXCLUDED.model_version, "
+    "predicted_at = EXCLUDED.predicted_at"
+)
+
+
+def _num(v):
+    return None if v is None else float(v)
+
+
+def _utc(t: datetime) -> datetime:
+    return t.replace(tzinfo=UTC) if t.tzinfo is None else t.astimezone(UTC)
+
+
+def to_candles(rows) -> dict[str, list[dict]]:
+    """CANDLE_COLS 순서의 행 → 마켓별 캔들 dict(시간순). buy_volume이 없으면 공백으로 본다."""
+    out: dict[str, list[dict]] = {}
+    for r in rows:
+        d = dict(zip(CANDLE_COLS, r, strict=True))
+        for c in ("high", "low", "close", "volume", "buy_volume"):
+            d[c] = _num(d[c])
+        d["minute_start"] = _utc(d["minute_start"])
+        d["trade_count"] = int(d["trade_count"] or 0)
+        d["has_gap"] = bool(d["has_gap"]) or d["buy_volume"] is None
+        if (
+            d["buy_volume"] is None
+        ):  # 칸이 생기기 전에 복사된 분: 합계가 깨지지 않게 0, 공백이라 안 씀
+            d["buy_volume"] = 0.0
+        out.setdefault(d["market"], []).append(d)
+    for v in out.values():
+        v.sort(key=lambda d: d["minute_start"])
+    return out
+
+
+def to_books(rows) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for r in rows:
+        d = dict(zip(ORDERBOOK_COLS, r, strict=True))
+        if d["last_event_at"] is None:
+            continue
+        d["minute_start"] = _utc(d["minute_start"])
+        d["last_event_at"] = _utc(d["last_event_at"])
+        for c in ORDERBOOK_COLS[3:]:
+            d[c] = _num(d[c])
+        out.setdefault(d["market"], []).append(d)
+    return out
+
+
+def _finite(v) -> bool:
+    return v is not None and not isinstance(v, bool) and math.isfinite(v)
+
+
+def fit_norm(rows: list[dict], cols, scale_cols) -> dict:
+    """train 행으로 빈 값 채울 중앙값(칸별)과 마켓별 나눌 값(|값|의 중앙값, 0이면 1)을 구한다."""
+    med = {}
+    for c in cols:
+        vals = [float(r[c]) for r in rows if _finite(r.get(c)) or isinstance(r.get(c), bool)]
+        med[c] = statistics.median(vals) if vals else 0.0
+    scale: dict[str, dict[str, float]] = {}
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(r["market"], []).append(r)
+    for m, rs in by.items():
+        scale[m] = {}
+        for c in scale_cols:
+            vals = [abs(float(r[c])) for r in rs if _finite(r.get(c))]
+            s = statistics.median(vals) if vals else 0.0
+            scale[m][c] = s if s > 0 else 1.0
+    return {"cols": list(cols), "scale_cols": list(scale_cols), "med": med, "scale": scale}
+
+
+def vector(row: dict, norm: dict) -> list[float] | None:
+    """피처 한 행 → 모델 입력(원래 칸 + 마켓별로 나눈 칸). 정규화를 모르는 마켓이면 None."""
+    sc = norm["scale"].get(row["market"])
+    if sc is None:
+        return None
+    base = []
+    for c in norm["cols"]:
+        v = row.get(c)
+        base.append(float(v) if _finite(v) or isinstance(v, bool) else norm["med"][c])
+    idx = {c: i for i, c in enumerate(norm["cols"])}
+    return base + [base[idx[c]] / sc[c] for c in norm["scale_cols"]]
+
+
+def latest_valid(features: dict[str, list[dict]], minute: datetime) -> list[dict]:
+    """마켓마다 그 분의 피처 행(유효한 것만)."""
+    out = []
+    for rows in features.values():
+        for r in reversed(rows):
+            if r["minute_start"] == minute:
+                if r["is_valid"]:
+                    out.append(r)
+                break
+            if r["minute_start"] < minute:
+                break
+    return out
+
+
+def better(new: dict, cur: dict | None, min_gain: float = 0.0) -> bool:
+    """같은 시험 날 PR-AUC로 교체 여부(05 6절: 나을 때만 교체). 지금 모델이 없으면 교체."""
+    if cur is None:
+        return True
+    return new["pr_auc"] > cur["pr_auc"] + min_gain
+
+
+def dump_meta(meta: dict) -> str:
+    return json.dumps(meta, ensure_ascii=False, default=str, sort_keys=True)
+
+
+def seconds_until(now: datetime, hhmm: str) -> int:
+    """now 다음의 UTC hh:mm까지 초(같은 분이면 하루 뒤). 매일 재학습 시각에 씀."""
+    h, m = (int(x) for x in hhmm.split(":"))
+    nxt = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if nxt <= now:
+        nxt += timedelta(days=1)
+    return int((nxt - now).total_seconds())

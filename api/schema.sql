@@ -13,10 +13,13 @@ CREATE TABLE IF NOT EXISTS serve_candle_1m (
     is_filled     BOOLEAN     NOT NULL,
     has_gap       BOOLEAN     NOT NULL,
     revision      INTEGER     NOT NULL,
+    buy_volume    NUMERIC(38, 12),
     synced_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (market, minute_start)
 );
 CREATE INDEX IF NOT EXISTS serve_candle_1m_minute ON serve_candle_1m (minute_start);
+-- 실시간 예측 피처(features/v2.py)에 필요한 칸. 이미 있던 표에도 붙인다(2026-12-08, 09 9절 B안)
+ALTER TABLE serve_candle_1m ADD COLUMN IF NOT EXISTS buy_volume NUMERIC(38, 12);
 
 CREATE TABLE IF NOT EXISTS serve_orderbook_1m (
     market              TEXT        NOT NULL,
@@ -27,10 +30,14 @@ CREATE TABLE IF NOT EXISTS serve_orderbook_1m (
     ask_size_l1_5_close NUMERIC(36, 12),
     snapshot_count      INTEGER     NOT NULL,
     last_event_at       TIMESTAMPTZ NOT NULL,
+    spread_bps_max      DOUBLE PRECISION,
+    imbalance_avg       DOUBLE PRECISION,
     synced_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (market, minute_start)
 );
 CREATE INDEX IF NOT EXISTS serve_orderbook_1m_minute ON serve_orderbook_1m (minute_start);
+ALTER TABLE serve_orderbook_1m ADD COLUMN IF NOT EXISTS spread_bps_max DOUBLE PRECISION;
+ALTER TABLE serve_orderbook_1m ADD COLUMN IF NOT EXISTS imbalance_avg DOUBLE PRECISION;
 
 CREATE TABLE IF NOT EXISTS serve_market_current (
     market        TEXT        PRIMARY KEY,
@@ -66,3 +73,14 @@ CREATE TABLE IF NOT EXISTS serve_ticker_live (
     event_at            TIMESTAMPTZ NOT NULL,
     synced_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 1분 예측(ml/live.py, 09 9절 B안 제안). 마켓·분마다 다음 5분 급변동 확률. 30일 보관
+CREATE TABLE IF NOT EXISTS serve_prediction (
+    market        TEXT        NOT NULL,
+    minute_start  TIMESTAMPTZ NOT NULL,
+    prob          DOUBLE PRECISION NOT NULL,
+    model_version TEXT        NOT NULL,
+    predicted_at  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (market, minute_start)
+);
+CREATE INDEX IF NOT EXISTS serve_prediction_minute ON serve_prediction (minute_start);

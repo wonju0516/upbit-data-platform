@@ -24,8 +24,8 @@ def schema_columns() -> dict[str, list[str]]:
 class ServeSyncTest(unittest.TestCase):
     def test_columns_match_schema(self):
         cols = schema_columns()
-        # serve_ticker_live는 serve_live.py가 씀(09 M90), 나머지는 모두 이 잡이 씀
-        self.assertEqual(set(cols) - {"serve_ticker_live"}, set(ss.TABLES))
+        # serve_ticker_live는 serve_live.py(09 M90), serve_prediction은 ml/live.py가 씀
+        self.assertEqual(set(cols) - {"serve_ticker_live", "serve_prediction"}, set(ss.TABLES))
         for table, (names, _keys) in ss.TABLES.items():
             self.assertEqual(list(names), cols[table], table)
 
@@ -93,6 +93,19 @@ class ServeSyncTest(unittest.TestCase):
         self.assertEqual(out[1], naive.replace(tzinfo=UTC))
         self.assertIs(out[2], aware)
         self.assertEqual(out[3], 1)
+
+
+class SchemaAlterTest(unittest.TestCase):
+    def test_added_columns_also_altered_for_existing_tables(self):
+        """나중에 더한 칸은 이미 있는 표에도 붙도록 ADD COLUMN IF NOT EXISTS가 있어야 한다."""
+        sql = (ROOT / "api/schema.sql").read_text(encoding="utf-8")
+        for table, col in (
+            ("serve_candle_1m", "buy_volume"),
+            ("serve_orderbook_1m", "spread_bps_max"),
+            ("serve_orderbook_1m", "imbalance_avg"),
+        ):
+            self.assertIn(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} ", sql)
+            self.assertIn(col, ss.TABLES[table][0])
 
 
 if __name__ == "__main__":

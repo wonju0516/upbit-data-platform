@@ -22,11 +22,12 @@ UTC = timezone.utc
 KEEP_DAYS = 30
 CANDLE = (
     "market", "minute_start", "open", "high", "low", "close", "volume", "notional",
-    "trade_count", "is_filled", "has_gap", "revision",
+    "trade_count", "is_filled", "has_gap", "revision", "buy_volume",
 )  # fmt: skip
 ORDERBOOK = (
     "market", "minute_start", "spread_bps_avg", "imbalance_close",
     "bid_size_l1_5_close", "ask_size_l1_5_close", "snapshot_count", "last_event_at",
+    "spread_bps_max", "imbalance_avg",
 )  # fmt: skip
 MARKET = ("market", "korean_name", "english_name", "is_warning", "caution_flags", "valid_from")
 RECON = (

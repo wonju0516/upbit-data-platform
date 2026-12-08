@@ -39,5 +39,34 @@ services:
     logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
     restart: unless-stopped
 
+  # 1분 예측(ml/live.py)과 매일 재학습(ml/train_daily.py), 09 9절 B안 제안. 학습 이미지는 docker/ml.
+  # 모델 파일은 /opt/upbit/models(git 밖). 재학습은 일일 배치(10:30 KST) 뒤 11:40 KST에 한 번.
+  ml-live:
+    image: upbit-ml:local
+    container_name: upbit-ml-live
+    depends_on:
+      serve-postgres: {condition: service_healthy}
+    entrypoint: ["python", "/app/ml/live.py", "--schema=/app/api/schema.sql"]
+    environment:
+      UPBIT_SERVE_DSN: postgresql://serve:${SERVE_PG_PASSWORD}@serve-postgres:5432/upbit_serve
+    volumes: ["/opt/upbit/models:/models:ro", "../../api/schema.sql:/app/api/schema.sql:ro"]
+    mem_limit: 1g
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    restart: unless-stopped
+
+  ml-train:
+    image: upbit-ml:local
+    container_name: upbit-ml-train
+    depends_on:
+      serve-postgres: {condition: service_healthy}
+    entrypoint: ["python", "/app/ml/train_daily.py", "--at=02:40"]
+    environment:
+      UPBIT_SERVE_DSN: postgresql://serve:${SERVE_PG_PASSWORD}@serve-postgres:5432/upbit_serve
+    volumes: ["/opt/upbit/models:/models"]
+    mem_limit: 6g
+    cpus: 6
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    restart: unless-stopped
+
 volumes:
   serve-pg-data:
