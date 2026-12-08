@@ -174,6 +174,7 @@ class Minutes:
 
     def __init__(self, start_ms: int, last_close: dict[str, Decimal], keep_min: int = 15):
         self.next_ms = start_ms // MIN * MIN  # 아직 쓰지 않은 첫 분
+        self.first_ms = self.next_ms  # 이보다 앞 분은 일부만 읽었으므로 쓰지 않음
         self.last_close = dict(last_close)
         self.keep = keep_min * MIN
         self.trades: dict[tuple[str, int], dict] = {}
@@ -184,7 +185,7 @@ class Minutes:
 
     def add_trade(self, t: dict) -> None:
         key = (t["market"], t["ms"] // MIN * MIN)
-        if key[1] < self.next_ms - self.keep:
+        if key[1] < max(self.first_ms, self.next_ms - self.keep):
             return
         b = self.trades.setdefault(key, {"seqs": set(), "volume": ZERO, "buy": ZERO, "n": 0})
         if t["seq"] in b["seqs"]:
@@ -206,7 +207,7 @@ class Minutes:
 
     def add_book(self, o: dict) -> None:
         key = (o["market"], o["ms"] // MIN * MIN)
-        if key[1] < self.next_ms - self.keep:
+        if key[1] < max(self.first_ms, self.next_ms - self.keep):
             return
         b = self.books.setdefault(
             key, {"n": 0, "sp_sum": 0.0, "sp_n": 0, "sp_max": None, "im_sum": 0.0, "im_n": 0}

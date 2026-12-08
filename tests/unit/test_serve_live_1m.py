@@ -150,6 +150,15 @@ class MinutesTest(unittest.TestCase):
         self.assertNotIn(("KRW-BTC", T0), m.trades)
         self.assertNotIn(("KRW-BTC", T0), m.rows)
 
+    def test_minute_before_start_is_never_written(self):
+        m = sl.Minutes(T0, {})
+        m.add_trade(trade(1, T0 - 3_000, 100, 1))  # 시작 직전 분: 일부만 읽음
+        m.add_book(book(T0 - 2_000))
+        m.add_trade(trade(2, T0 + 10, 101, 1))
+        candles, books = m.close_until(T0 + 65_000, 5_000)
+        self.assertEqual([r["minute_start"] for r in candles], [T0])
+        self.assertEqual(books, [])
+
     def test_params_turn_ms_into_utc_time(self):
         m = sl.Minutes(T0, {})
         m.add_trade(trade(1, T0 + 10, 100, 1))
