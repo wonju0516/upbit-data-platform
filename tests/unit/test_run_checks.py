@@ -1,3 +1,4 @@
+import io
 import json
 import re
 import subprocess
@@ -5,6 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -419,6 +421,51 @@ class BatchSafetyTest(unittest.TestCase):
 
     def test_guard_spawn_failure_cleans_marker_and_records_failure(self):
         self.assertEqual(self.run_with_failure(spawn_error=True), 0)
+
+
+class HangTest(unittest.TestCase):
+    """Windows-WSL 연결이 끊겨 docker.exe가 걸려도 실행기는 끝난다(14 T-026)."""
+
+    def test_stop_that_hangs_kills_client(self):
+        guard = mock.Mock()
+        guard.poll.return_value = 0  # 감시가 죽음 → stop
+        job = mock.Mock(stdout=iter(["PASS x\n"]))
+        job.wait.side_effect = [rc.subprocess.TimeoutExpired("docker", 1), 143]
+        with (
+            mock.patch.object(rc.subprocess, "Popen", return_value=job),
+            mock.patch.object(
+                rc.subprocess, "run", side_effect=rc.subprocess.TimeoutExpired("docker", 60)
+            ) as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            code, _lines, alive = rc.run_job(["docker.exe"], mock.Mock(), guard)
+        self.assertEqual(run.call_args.kwargs["timeout"], rc.STOP_TIMEOUT)
+        self.assertGreaterEqual(job.kill.call_count, 1)
+        self.assertEqual((code, alive), (143, False))
+
+    def test_silent_job_is_stopped_after_idle_timeout(self):
+        stopped = threading.Event()
+        guard = mock.Mock()
+        guard.poll.return_value = None  # 감시는 살아 있음
+
+        def silent():
+            if not stopped.wait(5):
+                raise AssertionError("출력이 없는데 멈추지 않음")
+            yield from ()
+
+        job = mock.Mock(stdout=silent())
+        job.poll.side_effect = lambda: 137 if stopped.is_set() else None
+        job.wait.return_value = 137
+        with (
+            mock.patch.object(rc.subprocess, "Popen", return_value=job),
+            mock.patch.object(rc.subprocess, "run", side_effect=lambda *a, **k: stopped.set()),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            code, _lines, alive = rc.run_job(
+                ["docker.exe"], mock.Mock(), guard, every=0.01, idle=0.05
+            )
+        self.assertEqual((code, alive), (137, False))
+        self.assertIn("출력 없음", out.getvalue())
 
 
 if __name__ == "__main__":

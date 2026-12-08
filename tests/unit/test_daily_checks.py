@@ -148,3 +148,22 @@ class SSHOutputTest(unittest.TestCase):
             dc.execute_channel(channel, "compact", "2026-12-03")
         channel.close.assert_called_once_with()
         channel.recv_exit_status.assert_not_called()
+
+
+class RetryKindTest(unittest.TestCase):
+    def channel(self, code):
+        from contextlib import nullcontext
+        from unittest.mock import MagicMock
+
+        ch = MagicMock()
+        ch.makefile.return_value = nullcontext([])
+        ch.recv_exit_status.return_value = code
+        return ch
+
+    def test_data_fail_is_not_retried_infra_is(self):
+        with self.assertRaises(dc.BatchFailed):
+            dc.execute_channel(self.channel(1), "compact", "2026-12-03")
+        for code in (2, 3, 4, 143):
+            with self.subTest(code=code), self.assertRaises(dc.BatchRetryable):
+                dc.execute_channel(self.channel(code), "compact", "2026-12-03")
+        self.assertFalse(issubclass(dc.BatchRetryable, dc.BatchFailed))

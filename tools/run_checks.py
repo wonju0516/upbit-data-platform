@@ -52,6 +52,10 @@ DAILY_RETAIN_HOURS = 24  # 스트림 MERGE·배치가 읽는 버전보다 충분
 # 12-06 실측: 12-05 다시 만들기 첫 시도가 ConcurrentAppendException, 두 번째 성공(T-018)
 RETRIES = {"gold_recompute": 3}
 RETRY_WAIT = 20
+# Windows-WSL 연결(T-011)이 끊기면 docker.exe 호출이 끝없이 기다린다(14 T-026).
+STOP_TIMEOUT = 60  # docker stop 호출 상한(초). 넘으면 docker 클라이언트를 죽인다
+WAIT_TIMEOUT = 120  # 멈춘 뒤 클라이언트가 끝나기를 기다리는 상한(초)
+IDLE_TIMEOUT = 900  # 이만큼 출력이 없으면 걸린 것으로 보고 멈춘다(Spark는 평소 몇 초마다 찍음)
 
 
 def lost_to_stream(lines: list[str]) -> bool:
@@ -260,7 +264,7 @@ def summarize(lines: list[str]) -> dict:
 
 
 def run_job(
-    cmd: list[str], log, guard: subprocess.Popen, every: float = 1.0
+    cmd: list[str], log, guard: subprocess.Popen, every: float = 1.0, idle: float = IDLE_TIMEOUT
 ) -> tuple[int, list[str], bool]:
     """검사 하나. (rc, 출력 줄, 감시가 살아 있었는지).
 
@@ -270,13 +274,20 @@ def run_job(
     lines: list[str] = []
     stopped = threading.Event()
     lock = threading.Lock()
+    last = [time.monotonic()]
 
     def stop() -> None:  # 출력 쪽과 감시 쪽이 겹쳐도 한 번만 멈춘다
         with lock:
             if stopped.is_set():
                 return
             stopped.set()
-        subprocess.run([DOCKER, "stop", "-t", "10", NAME], stdin=subprocess.DEVNULL)
+        try:
+            subprocess.run(
+                [DOCKER, "stop", "-t", "10", NAME], stdin=subprocess.DEVNULL, timeout=STOP_TIMEOUT
+            )
+        except subprocess.TimeoutExpired:  # 연결이 끊겨 stop도 걸림: 클라이언트라도 끝낸다
+            print(f"docker stop이 {STOP_TIMEOUT}초 안에 안 끝남, 클라이언트를 끝냄", flush=True)
+            p.kill()
 
     p = subprocess.Popen(
         cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
@@ -287,12 +298,17 @@ def run_job(
             if guard.poll() is not None:  # 감시가 죽었으면 감시 없이 돌리지 않는다
                 stop()
                 return
+            if time.monotonic() - last[0] > idle:
+                print(f"{idle:.0f}초 동안 출력 없음, 걸린 것으로 보고 멈춤", flush=True)
+                stop()
+                return
             time.sleep(every)
 
     t = threading.Thread(target=watch, daemon=True)
     t.start()
     try:
         for line in p.stdout:
+            last[0] = time.monotonic()
             log.write(line)
             lines.append(line.rstrip("\n"))
             if re.match(r"^(PASS|FAIL|SKIP|범위|[A-Z][a-z]+ 검사)", line):
@@ -300,7 +316,14 @@ def run_job(
             if guard.poll() is not None:
                 stop()
                 break
-        rc = p.wait()
+        if stopped.is_set():
+            try:
+                rc = p.wait(timeout=WAIT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                rc = p.wait()
+        else:
+            rc = p.wait()
     except BaseException:
         # 출력 읽기·기록 실패/취소 때도 소유한 배치를 정리한 뒤 공용 잠금을 해제한다.
         stop()

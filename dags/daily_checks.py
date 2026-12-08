@@ -69,6 +69,14 @@ def failure_message(context: dict) -> str:
     )
 
 
+class BatchFailed(RuntimeError):
+    """검사 결과 FAIL·작업 오류(종료 코드 1). 다시 돌려도 같으므로 재시도하지 않는다."""
+
+
+class BatchRetryable(RuntimeError):
+    """감시 실패·잠금·메모리 한도 등 인프라로 못 돈 것(2·3·4). 잠시 뒤 다시 돌린다(T-026)."""
+
+
 def execute_channel(channel, job: str, day: str) -> None:
     """SSH 출력·종료 처리를 Airflow 없이 시험한다. 어떤 실패에도 채널을 닫는다."""
     try:
@@ -83,12 +91,17 @@ def execute_channel(channel, job: str, day: str) -> None:
         code = channel.recv_exit_status()
     finally:
         channel.close()
+    if code == 1:
+        raise BatchFailed(f"PC 배치 실패: {job}, 종료 코드 {code}")
     if code != 0:
-        raise RuntimeError(f"PC 배치 실패: {job}, 종료 코드 {code}")
+        raise BatchRetryable(f"PC 배치 실패: {job}, 종료 코드 {code}(인프라, 재시도 대상)")
 
 
 # PC/CI에는 Airflow를 설치하지 않는다. 순수 함수 시험은 항상 실행한다.
 try:
+    from datetime import timedelta
+
+    from airflow.exceptions import AirflowFailException
     from airflow.providers.ssh.hooks.ssh import SSHHook
     from airflow.providers.standard.operators.python import PythonOperator
     from airflow.sdk import DAG, BaseHook
@@ -119,7 +132,10 @@ else:
         # 서버 강제 진입점이 JSON만 파싱한다. 셸/경로를 원격 요청에 넣지 않는다.
         with hook.get_conn() as client:
             channel = client.get_transport().open_session()
-            execute_channel(channel, job, day)
+            try:
+                execute_channel(channel, job, day)
+            except BatchFailed as e:  # 데이터 FAIL은 재시도하지 않고 바로 실패
+                raise AirflowFailException(str(e)) from e
 
     with DAG(
         dag_id="upbit_daily_checks",
@@ -129,7 +145,13 @@ else:
         max_active_runs=1,
         max_active_tasks=1,
         is_paused_upon_creation=True,
-        default_args={"retries": 0, "on_failure_callback": notify_failure},
+        # 인프라 실패(감시·잠금·연결)만 10분 뒤 두 번까지 다시. 걸리면 4시간에 끊음(14 T-026)
+        default_args={
+            "retries": 2,
+            "retry_delay": timedelta(minutes=10),
+            "execution_timeout": timedelta(hours=4),
+            "on_failure_callback": notify_failure,
+        },
         tags=["daily", "not-deployed"],
     ) as dag:
         tasks = {}
