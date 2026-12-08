@@ -83,7 +83,10 @@ def main() -> int:
         {
             "bootstrap.servers": a.bootstrap,
             "group.id": "serve-live",
-            "enable.auto.commit": False,
+            # 읽은 위치를 커밋만 한다(밀림이 Kafka UI·그룹 조회에 보이게).
+            # 시작 위치는 on_assign이 정하므로 커밋한 위치로 이어 읽지는 않는다(2026-12-08)
+            "enable.auto.commit": True,
+            "auto.commit.interval.ms": 5000,
             "auto.offset.reset": "latest",
         }
     )
