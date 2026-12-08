@@ -257,9 +257,10 @@ services:
       - --driver-java-options=-XX:G1PeriodicGCInterval=60000
       - --conf=spark.driver.host=upbit-bronze
       - --conf=spark.driver.bindAddress=0.0.0.0
-      # 정하지 않으면 남은 코어를 모두 가져가므로 반드시 정한다 (node마다 executor 1개, 3 = node 3개, 2026-12-08)
-      - --conf=spark.cores.max=3
-      - --conf=spark.executor.cores=1
+      # 정하지 않으면 남은 코어를 모두 가져가므로 반드시 정한다. node마다 executor 1개가 worker 코어 2개를
+      # 다 쓴다(3 node × 2 = 6, 2026-12-08 사용자 "늘리는 방향"). 되돌리기: 3과 1
+      - --conf=spark.cores.max=6
+      - --conf=spark.executor.cores=2
       - --conf=spark.executor.memory=1g
       - --conf=spark.executor.extraJavaOptions=-XX:G1PeriodicGCInterval=60000
       - --conf=spark.executorEnv.MALLOC_ARENA_MAX=2
