@@ -159,6 +159,16 @@ class MinutesTest(unittest.TestCase):
         self.assertEqual([r["minute_start"] for r in candles], [T0])
         self.assertEqual(books, [])
 
+    def test_filled_minute_uses_last_trade_before_start_not_stale_seed(self):
+        m = sl.Minutes(T0, {"KRW-ETH": Decimal(50)})  # 확정 표의 늦은 종가
+        m.add_trade(trade(1, T0 - 120_000, 52, 1, market="KRW-ETH"))
+        m.add_trade(trade(2, T0 - 30_000, 53, 1, market="KRW-ETH"))
+        m.add_trade(trade(0, T0 - 200_000, 51, 1, market="KRW-ETH"))  # 더 이른 체결이 늦게 옴
+        candles, _ = m.close_until(T0 + 65_000, 5_000)
+        (r,) = candles
+        self.assertTrue(r["is_filled"])
+        self.assertEqual(r["close"], 53)
+
     def test_params_turn_ms_into_utc_time(self):
         m = sl.Minutes(T0, {})
         m.add_trade(trade(1, T0 + 10, 100, 1))

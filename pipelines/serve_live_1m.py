@@ -5,6 +5,7 @@
 몇 초 뒤에 쓴다. 검증 전 값이고, 확정 캔들이 들어오면 그 값이 우선이다(ml/serve_data.py).
 - 시험 수집기(producer_id가 producer-a가 아님, 11 M-003)의 메시지는 쓰지 않는다.
 - 체결은 (마켓, sequential_id)로 중복을 뺀다. 체결이 없던 분은 직전 종가로 채운다(is_filled).
+  직전 종가는 시작 10분 전부터 읽은 체결, 없으면 확정 표의 마지막 종가.
 - 체결 공백 기록(ops.ingest_gap)이 걸친 분은 has_gap(REST로 다 채운 공백은 뺌, G-004).
 - 분이 끝나고 GRACE초 뒤에 쓰고, 그 뒤 늦게 온 체결·공백은 KEEP분 안이면 그 분을 다시 쓴다.
 접속 정보는 환경 변수 UPBIT_SERVE_DSN에만 둔다(파일·로그에 쓰지 않음).
@@ -175,6 +176,9 @@ class Minutes:
     def __init__(self, start_ms: int, last_close: dict[str, Decimal], keep_min: int = 15):
         self.next_ms = start_ms // MIN * MIN  # 아직 쓰지 않은 첫 분
         self.first_ms = self.next_ms  # 이보다 앞 분은 일부만 읽었으므로 쓰지 않음
+        self.pre: dict[
+            str, tuple
+        ] = {}  # 시작 전 마지막 체결 ((ms, seq), 가격): 채운 분의 직전 종가
         self.last_close = dict(last_close)
         self.keep = keep_min * MIN
         self.trades: dict[tuple[str, int], dict] = {}
@@ -185,7 +189,12 @@ class Minutes:
 
     def add_trade(self, t: dict) -> None:
         key = (t["market"], t["ms"] // MIN * MIN)
-        if key[1] < max(self.first_ms, self.next_ms - self.keep):
+        if key[1] < self.first_ms:
+            old = self.pre.get(t["market"])
+            if old is None or (t["ms"], t["seq"]) > old[0]:
+                self.pre[t["market"]] = ((t["ms"], t["seq"]), t["price"])
+            return
+        if key[1] < self.next_ms - self.keep:
             return
         b = self.trades.setdefault(key, {"seqs": set(), "volume": ZERO, "buy": ZERO, "n": 0})
         if t["seq"] in b["seqs"]:
@@ -240,7 +249,8 @@ class Minutes:
         b = self.trades.get((market, m))
         if b is None:
             prev = self.rows.get((market, m - MIN))
-            close = prev["close"] if prev else self.last_close.get(market)
+            pre = self.pre.get(market)
+            close = prev["close"] if prev else pre[1] if pre else self.last_close.get(market)
             if close is None:
                 return None
             o = h = lo = c = close
@@ -286,7 +296,9 @@ class Minutes:
         books: list[dict] = []
         while self.next_ms + MIN + grace_ms <= now_ms:
             m = self.next_ms
-            markets = {k[0] for k in self.trades if k[1] == m} | set(self.last_close)
+            markets = (
+                {k[0] for k in self.trades if k[1] == m} | set(self.last_close) | set(self.pre)
+            )
             markets |= {k[0] for k in self.rows if k[1] == m - MIN}
             for mk in sorted(markets):
                 r = self._candle(mk, m)
@@ -347,7 +359,7 @@ def main() -> int:
     now_ms = int(time.time() * 1000)
     start_ms = now_ms // MIN * MIN - MIN  # 직전 분 처음부터 읽어 첫 분도 온전하게
     since = {
-        TRADE_TOPIC: start_ms - 5000,
+        TRADE_TOPIC: start_ms - 10 * MIN,  # 확정 종가(4~5분 늦음) 뒤의 직전 종가를 잡으려고
         BOOK_TOPIC: start_ms - 5000,
         GAP_TOPIC: now_ms - 3600_000,
     }
