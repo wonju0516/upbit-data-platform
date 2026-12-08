@@ -78,7 +78,14 @@ class ExporterTest(unittest.TestCase):
         ):
             out = ex.Out()
             ex.Exporter().lag(out, {("t", 0): (0, 100), ("t", 1): (0, 50)})
-        self.assertEqual(values(out), {'upbit_kafka_consumer_lag{topic="t"}': "15"})
+        self.assertEqual(
+            values(out),
+            {
+                'upbit_kafka_consumer_lag{topic="t"}': "15",
+                'upbit_kafka_consumer_lag_partition{topic="t",partition="0"}': "10",
+                'upbit_kafka_consumer_lag_partition{topic="t",partition="1"}': "5",
+            },
+        )
 
     def test_ingest_lag_counts_realtime_only(self):
         def msg(source, stream_type, sent, got):

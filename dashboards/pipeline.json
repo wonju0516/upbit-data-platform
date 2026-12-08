@@ -11242,6 +11242,58 @@
     "h": 1
    },
    "panels": []
+  },
+  {
+   "id": 36,
+   "type": "timeseries",
+   "title": "파티션별 Consumer lag (Bronze)",
+   "description": "토픽·파티션마다 Bronze 체크포인트 위치와 Kafka 끝의 차이. 토픽 합계로는 한 파티션만 밀리는지 안 보여서 따로 그림. 1분마다 쌓였다 줄어드는 톱니가 정상이고, 한 선만 계속 커지면 그 파티션이 밀리는 것",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 64,
+    "w": 24,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 0
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prom"
+     },
+     "expr": "upbit_kafka_consumer_lag_partition{topic=~\"$topic\"}",
+     "legendFormat": "{{topic}} p{{partition}}"
+    }
+   ]
   }
  ]
 }

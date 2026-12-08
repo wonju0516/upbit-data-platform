@@ -268,7 +268,11 @@ class Exporter:
         out.add("upbit_work_info", 1, work=f"{what} ({since}부터)")
 
     def lag(self, out, ends):
-        """Bronze가 다음에 읽을 위치(체크포인트)와 Kafka 끝의 차이."""
+        """Bronze가 다음에 읽을 위치(체크포인트)와 Kafka 끝의 차이. 토픽 합계와 파티션별 둘 다.
+
+        합계만 보면 1만·1만·1만과 2.8만·1천·1천이 같아 보여, 한 파티션만 밀리는지 가리려고
+        파티션별 값(upbit_kafka_consumer_lag_partition)도 낸다.
+        """
         for d in ls("/lake/checkpoints/bronze"):
             query = d["pathSuffix"]
             base = f"/lake/checkpoints/bronze/{query}/offsets"
@@ -277,12 +281,16 @@ class Exporter:
                 continue
             body = webhdfs(f"{base}/{newest}", "OPEN").decode().strip().split("\n")[-1]
             for topic, parts in json.loads(body).items():
-                behind = sum(
-                    max(0, ends[topic, int(p)][1] - int(o))
+                each = {
+                    int(p): max(0, ends[topic, int(p)][1] - int(o))
                     for p, o in parts.items()
                     if (topic, int(p)) in ends
-                )
-                out.add("upbit_kafka_consumer_lag", behind, topic=topic)
+                }
+                for p in sorted(each):
+                    out.add(
+                        "upbit_kafka_consumer_lag_partition", each[p], topic=topic, partition=str(p)
+                    )
+                out.add("upbit_kafka_consumer_lag", sum(each.values()), topic=topic)
 
     def tables(self, out):
         now = time.time()
