@@ -141,7 +141,11 @@ def job_args(job: str, a) -> list[str]:
         ]  # fmt: skip
     if job == "ml-build":  # 손으로만: dev Gold로 학습셋(Delta + 노트북에 보낼 Parquet), 05 3절
         start = getattr(a, "start", "") or a.date
-        return ["/app/ml/build_dataset.py", f"--lake={LAKE}", f"--from={start}", f"--to={a.date}"]
+        fv = getattr(a, "feature_version", "") or "v1"
+        return [
+            "/app/ml/build_dataset.py", f"--lake={LAKE}", f"--from={start}", f"--to={a.date}",
+            f"--feature-version={fv}",
+        ]  # fmt: skip
     if job == "ml-spark-gbt":  # 손으로만: 같은 학습셋으로 Spark MLlib 비교(--since에 학습셋 버전)
         return ["/app/ml/spark_gbt.py", f"--data=/ml-out/{a.since}"]
     if job == "compact_gold":  # 일일 배치: gold_recompute 뒤 Gold 사실 표의 그날만 합침(T-023)
@@ -340,6 +344,9 @@ def main_locked(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--partial", action="store_true", help="gold: 아직 만드는 날")
     ap.add_argument("--start", default="", help="ml-v1: 학습 기간 첫 날")
+    ap.add_argument(
+        "--feature-version", default="v1", choices=("v1", "v2"), help="ml-build: 피처 버전"
+    )
     ap.add_argument("--since", default="", help="rest-backfill-check: 이 UTC 시각 뒤 보충만(ISO)")
     ap.add_argument(
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"

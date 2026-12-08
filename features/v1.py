@@ -313,16 +313,16 @@ def build_dataset(features: list[dict], futures: list[dict]) -> tuple[list[dict]
     return used, manifest
 
 
-def check_inputs(columns) -> list[str]:
+def check_inputs(columns, allowed=FEATURE_COLUMNS) -> list[str]:
     """학습 입력 칸 목록을 확인한다. 허용 목록 밖의 칸이 있으면 거절한다(05 4절 누수 방지)."""
     cols = list(columns)
-    bad = [c for c in cols if c not in FEATURE_COLUMNS]
+    bad = [c for c in cols if c not in allowed]
     if bad:
         raise ValueError(f"학습 입력에 허용하지 않는 칸: {bad}")
     return cols
 
 
-def check_dataset(used: list[dict], manifest: dict) -> list[str]:
+def check_dataset(used: list[dict], manifest: dict, columns=FEATURE_COLUMNS) -> list[str]:
     """build_dataset 결과를 쓰기 전에 다시 검사한다(RULES 6절). 빈 목록이면 통과.
 
     (마켓,분) 중복, 나누기가 경계·embargo와 맞는지, 라벨을 기준값으로 다시 매기면 같은지,
@@ -343,7 +343,7 @@ def check_dataset(used: list[dict], manifest: dict) -> list[str]:
             probs.append(f"나누기 어긋남 {key} {r['split']}")
         if r["label"] != label_of(r["future_range"], th.get(r["market"])):
             probs.append(f"라벨 다시 매김과 다름 {key}")
-        for c in FEATURE_COLUMNS:
+        for c in columns:
             v = r.get(c)
             if v is not None and not isinstance(v, bool) and not math.isfinite(v):
                 probs.append(f"유한하지 않은 값 {key} {c}={v}")

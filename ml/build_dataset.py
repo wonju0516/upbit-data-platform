@@ -1,4 +1,4 @@
-"""학습셋 만들기(PC Spark): dev Gold → features/v1.py 피처·라벨·시간순 나누기 → train_dataset.
+"""학습셋 만들기(PC Spark): dev Gold → features/v1·v2 피처·라벨·시간순 나누기 → train_dataset.
 
 마켓은 앞 60% 시간(train 안쪽)의 거래대금으로만 고른다(시험 기간 정보가 선택에 안 섞이게).
 결과는 Delta {lake}/delta/ai_ready/train_dataset(04 6.3절)와, 노트북 학습에 보낼 Parquet 한 파일
@@ -19,6 +19,7 @@ sys.path.insert(0, "/app/features")
 sys.path.insert(0, "/app/ml")
 import plan  # noqa: E402
 import v1  # noqa: E402
+import v2  # noqa: E402
 from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 from pyspark.sql import types as T  # noqa: E402
@@ -38,7 +39,9 @@ def main() -> int:
     ap.add_argument("--to", dest="end", type=date.fromisoformat, required=True)
     ap.add_argument("--markets", type=int, default=15)
     ap.add_argument("--out", default="/ml-out")
+    ap.add_argument("--feature-version", choices=("v1", "v2"), default="v1")
     a = ap.parse_args()
+    fv = v2 if a.feature_version == "v2" else v1
     t_all = time.time()
     version = f"ds-{datetime.now(UTC):%Y%m%d-%H%M}"
     spark = SparkSession.builder.appName("ml-build-dataset").getOrCreate()
@@ -79,7 +82,25 @@ def main() -> int:
     )
     orow = (
         ob.where(F.col("market").isin(markets))
-        .select("market", ts("last_event_at"), "spread_bps_avg", "imbalance_close")
+        .select(
+            "market",
+            ts("last_event_at"),
+            "spread_bps_avg",
+            "imbalance_close",
+            *(
+                [
+                    F.col(c).cast("double").alias(c)
+                    for c in (
+                        "spread_bps_max",
+                        "imbalance_avg",
+                        "bid_size_l1_5_close",
+                        "ask_size_l1_5_close",
+                    )
+                ]
+                if fv is v2
+                else []
+            ),
+        )  # fmt: skip
         .collect()
     )
     read_s = time.time() - t_read
@@ -102,13 +123,13 @@ def main() -> int:
         d["last_event_at"] = at(d["last_event_at"])
         books.setdefault(d["market"], []).append(d)
     del crow, orow
-    feats = {m: v1.market_features(candles[m], books.get(m)) for m in candles}
-    v1.cross_market(feats)
-    futures = [f for m in candles for f in v1.future_ranges(candles[m])]
+    feats = {m: fv.market_features(candles[m], books.get(m)) for m in candles}
+    fv.cross_market(feats)
+    futures = [f for m in candles for f in fv.future_ranges(candles[m])]
     allf = [r for m in sorted(feats) for r in feats[m]]
-    used, man = v1.build_dataset(allf, futures)
-    cols = v1.check_inputs(v1.FEATURE_COLUMNS)
-    probs = v1.check_dataset(used, man)  # RULES 6절: 하나라도 걸리면 쓰지 않음
+    used, man = fv.build_dataset(allf, futures)
+    cols = fv.check_inputs(fv.FEATURE_COLUMNS)
+    probs = fv.check_dataset(used, man)  # RULES 6절: 하나라도 걸리면 쓰지 않음
     if probs:
         print("FAIL 학습셋 검사", json.dumps(probs, ensure_ascii=False, default=str), flush=True)
         return 1

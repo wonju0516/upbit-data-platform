@@ -22,7 +22,9 @@ import plan  # noqa: E402
 import pyarrow.parquet as pq  # noqa: E402
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score  # noqa: E402
 
-SCALE = ("rv_15m", "range_1m", "spread_bps_avg", "ret_1m", "ret_5m", "ret_15m")
+# 마켓별 중앙값으로 나누는 칸. 학습셋에 있는 칸만 씀(v2 칸 포함)
+SCALE = ("rv_15m", "range_1m", "spread_bps_avg", "ret_1m", "ret_5m", "ret_15m",
+         "rv_5m", "rv_60m", "range_5m", "range_15m", "spread_bps_max")  # fmt: skip
 MIN_TEST_ROWS = 500
 
 
@@ -152,7 +154,7 @@ def main() -> int:
         med = np.where(np.isnan(med), 0.0, med)
         X0 = np.where(np.isnan(X), med, X)
         norm = []
-        for c in SCALE:
+        for c in [c for c in SCALE if c in cols]:
             j = cols.index(c)
             scale = np.ones(len(mk))
             for m in markets:
@@ -173,7 +175,8 @@ def main() -> int:
         M["B0"] = score(y[te], np.full(te.sum(), y[tr].mean()), True)
         M["B1_vol_ratio_60"] = score(y[te], X0[te, cols.index("vol_ratio_60")], False)
         M["R_range_1m"] = score(y[te], X0[te, cols.index("range_1m")], False)
-        M["R_range_1m_norm"] = score(y[te], X1[te, len(cols) + SCALE.index("range_1m")], False)
+        scaled = [c for c in SCALE if c in cols]
+        M["R_range_1m_norm"] = score(y[te], X1[te, len(cols) + scaled.index("range_1m")], False)
         if a.models:
             for name, mdl in other_models(a.threads).items():
                 t = time.time()
