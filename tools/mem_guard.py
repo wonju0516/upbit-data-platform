@@ -20,6 +20,9 @@ from pathlib import Path
 POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 DOCKER = "/usr/bin/docker" if Path("/usr/bin/docker").exists() else "docker.exe"  # T-026
 COMMIT_QUERY = "(Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory).PercentCommittedBytesInUse"
+# tools/win_mem_sampler.ps1이 5초마다 쓰는 파일. 30초 안의 값이면 powershell.exe를 안 부름
+SAMPLE_FILE = Path(__file__).resolve().parents[1] / "data/ops/win_mem.txt"
+SAMPLE_MAX_AGE = 30
 OK, LIMIT, UNREADABLE = 0, 2, 3
 
 
@@ -37,10 +40,26 @@ def parse_commit_pct(text: str) -> int:
     return pct
 
 
+def parse_sample(text: str, now: float, max_age: float = SAMPLE_MAX_AGE) -> int | None:
+    """샘플 파일 한 줄 "유닉스초 퍼센트" → 퍼센트. 낡았거나 깨졌으면 None(그때는 직접 읽음)."""
+    try:
+        t, pct = text.split()
+        age = now - float(t)
+        return parse_commit_pct(pct) if -5 <= age <= max_age else None
+    except ValueError:
+        return None
+
+
 def read_now() -> tuple[int, int]:
     """(커밋 %, WSL 여유 MB). 못 읽으면 예외."""
     with open("/proc/meminfo", encoding="ascii") as f:
         avail = parse_available_mb(f.read())
+    try:
+        pct = parse_sample(SAMPLE_FILE.read_text(encoding="ascii"), time.time())
+    except OSError:
+        pct = None
+    if pct is not None:
+        return pct, avail
     out = subprocess.run(
         [POWERSHELL, "-NoProfile", "-Command", COMMIT_QUERY],
         stdin=subprocess.DEVNULL,

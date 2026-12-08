@@ -30,5 +30,20 @@ class Judge(unittest.TestCase):
         self.assertEqual(judge(None, 3, 90, 2048), UNREADABLE)
 
 
+class SampleFileTest(unittest.TestCase):
+    """Windows 쪽 샘플 파일(14 T-026): 새 값만 쓰고, 낡거나 깨진 값은 직접 읽기로 넘긴다."""
+
+    def test_fresh_stale_and_broken(self):
+        from tools import mem_guard as mg
+
+        self.assertEqual(mg.parse_sample("1000 87", now=1010), 87)
+        self.assertIsNone(mg.parse_sample("1000 87", now=1031))  # 30초 넘음
+        self.assertIsNone(mg.parse_sample("1000 87", now=990))  # 미래(시계 어긋남)
+        self.assertIsNone(mg.parse_sample("", now=1000))
+        self.assertIsNone(mg.parse_sample("1000", now=1000))
+        self.assertIsNone(mg.parse_sample("x 87", now=1000))
+        self.assertIsNone(mg.parse_sample("1000 0", now=1000))  # 0%는 틀린 값 → 직접 읽기
+
+
 if __name__ == "__main__":
     unittest.main()
