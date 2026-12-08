@@ -169,6 +169,21 @@ class MinutesTest(unittest.TestCase):
         self.assertTrue(r["is_filled"])
         self.assertEqual(r["close"], 53)
 
+    def test_late_trade_also_fixes_following_filled_minutes(self):
+        m = sl.Minutes(T0, {"KRW-BTC": Decimal(90)})
+        m.close_until(T0 + 3 * 60_000 + 5_000, 5_000)  # 0·1·2분 모두 90으로 채움
+        m.add_trade(trade(1, T0 + 10, 100, 1))  # 0분 체결이 늦게 옴
+        candles, _ = m.close_until(T0 + 3 * 60_000 + 6_000, 5_000)
+        got = {r["minute_start"]: (r["close"], r["is_filled"]) for r in candles}
+        self.assertEqual(got[T0], (100, False))
+        self.assertEqual(got[T0 + 60_000], (100, True))
+        self.assertEqual(got[T0 + 120_000], (100, True))
+
+    def test_ready_is_slowest_partition_and_needs_every_topic(self):
+        seen = {("t", 0): 100, ("t", 1): 50, ("b", 0): 80}
+        self.assertEqual(sl.ready_ms(seen, {"t", "b"}), 50)
+        self.assertIsNone(sl.ready_ms({("t", 0): 100}, {"t", "b"}))
+
     def test_params_turn_ms_into_utc_time(self):
         m = sl.Minutes(T0, {})
         m.add_trade(trade(1, T0 + 10, 100, 1))

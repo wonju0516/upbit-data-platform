@@ -313,13 +313,25 @@ class Minutes:
                 if r:
                     books.append(r)
             elif key[1] < self.next_ms:
-                r = self._candle(*key)
-                if r is not None:
-                    self.rows[key] = r
-                    candles.append(r)
+                candles += self._recompute(*key)
         self.dirty.clear()
         self._prune()
         return candles, books
+
+    def _recompute(self, market: str, m: int) -> list[dict]:
+        """그 분과, 그 뒤 직전 종가로 채운 분들을 다시 만든다(늦은 체결이 채움 값을 바꾸므로)."""
+        out = []
+        while m < self.next_ms:
+            r = self._candle(market, m)
+            if r is None:
+                break
+            self.rows[(market, m)] = r
+            out.append(r)
+            m += MIN
+            nxt = self.rows.get((market, m))
+            if nxt is None or not nxt["is_filled"]:
+                break
+        return out
 
     def _prune(self) -> None:
         cut = self.next_ms - self.keep
@@ -327,6 +339,17 @@ class Minutes:
             for k in [k for k in d if k[1] < cut - MIN]:
                 del d[k]
         self.gaps = [g for g in self.gaps if g[1] >= cut - MIN]
+
+
+def ready_ms(seen: dict[tuple[str, int], int], want: set[str]) -> int | None:
+    """칸(토픽, 파티션)마다 읽은 가장 늦은 시각 중 가장 이른 값. 이 시각까지는 다 읽었다고 본다.
+
+    켠 직후 지난 메시지를 따라잡는 중에 분을 닫으면 직전 종가·호가가 빠지므로, 모든 칸이 그 분
+    끝을 넘었을 때만 닫는다. 바라는 토픽 중 아직 읽은 칸이 없는 토픽이 있으면 None.
+    """
+    if not want <= {t for t, _ in seen}:
+        return None
+    return min(v for (t, _), v in seen.items() if t in want)
 
 
 def candle_params(rows: list[dict]) -> list[tuple]:
@@ -385,6 +408,7 @@ def main() -> int:
         mins = Minutes(start_ms, seed)
         print(f"START from={_ts(start_ms).isoformat()} seed_markets={len(seed)}", flush=True)
         last, last_prune = time.monotonic(), 0.0
+        seen: dict[tuple[str, int], int] = {}  # (토픽, 파티션) → 읽은 메시지의 가장 늦은 Kafka 시각
         while True:
             for msg in consumer.consume(num_messages=5000, timeout=0.5):
                 if msg.error() is not None:
@@ -398,6 +422,9 @@ def main() -> int:
                     o = parse_book(msg.value())
                     if o:
                         mins.add_book(o)
+                if topic != GAP_TOPIC:
+                    k = (topic, msg.partition())
+                    seen[k] = max(seen.get(k, 0), msg.timestamp()[1])
                 else:
                     g = parse_gap(msg.value())
                     if g:
@@ -405,7 +432,11 @@ def main() -> int:
             if time.monotonic() - last < a.every:
                 continue
             last = time.monotonic()
-            candles, books = mins.close_until(int(time.time() * 1000), int(a.grace * 1000))
+            ready = ready_ms(seen, {TRADE_TOPIC, BOOK_TOPIC})
+            if ready is None:
+                continue
+            grace = int(a.grace * 1000)
+            candles, books = mins.close_until(min(int(time.time() * 1000), ready + grace), grace)
             if candles or books:
                 with conn.cursor() as cur:
                     if candles:
