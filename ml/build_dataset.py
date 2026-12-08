@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import time
 from datetime import date, datetime, timezone
@@ -200,7 +201,14 @@ def main() -> int:
         f"{a.lake}/delta/ai_ready/{plan.dataset_table(a.feature_version)}"
     )
     out = os.path.join(a.out, version)
-    df.coalesce(1).write.mode("overwrite").parquet(f"file://{out}/parquet")
+    # WSL 안 docker로 Windows 폴더(/ml-out)를 붙이면 Spark(Hadoop)가 폴더 권한을 바꾸지 못해 쓰기가
+    # 실패한다(chmod: Operation not permitted, 2026-12-08). 컨테이너 안에 쓰고 파이썬으로 복사한다.
+    tmp = f"/tmp/{version}-parquet"
+    df.coalesce(1).write.mode("overwrite").parquet(f"file://{tmp}")
+    os.makedirs(f"{out}/parquet", exist_ok=True)
+    for name in os.listdir(tmp):
+        if name.endswith(".parquet"):
+            shutil.copyfile(f"{tmp}/{name}", f"{out}/parquet/{name}")
     write_s = time.time() - t_write
     man["timing_s"] = {
         "read": round(read_s, 1),
