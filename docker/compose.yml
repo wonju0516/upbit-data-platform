@@ -53,7 +53,7 @@ x-hadoop: &hadoop
   depends_on:
     hdfs-perms: {condition: service_completed_successfully}
 
-# Spark Standalone 클러스터 (master 2 + worker 2). master는 ZooKeeper 3대로 하나만 일하고 하나는 대기한다
+# Spark Standalone 클러스터 (master 2 + worker 3, worker는 DataNode와 같은 node). master는 ZooKeeper 3대로 하나만 일하고 하나는 대기한다
 # (09 M34·M38·M56). 근거: 09 3절. 상한은 시작값이고 실측으로 조정
 x-spark-worker: &spark-worker
   image: upbit-spark:local
@@ -257,8 +257,8 @@ services:
       - --driver-java-options=-XX:G1PeriodicGCInterval=60000
       - --conf=spark.driver.host=upbit-bronze
       - --conf=spark.driver.bindAddress=0.0.0.0
-      # 정하지 않으면 남은 코어를 모두 가져가므로 반드시 정한다 (worker마다 executor 1개)
-      - --conf=spark.cores.max=2
+      # 정하지 않으면 남은 코어를 모두 가져가므로 반드시 정한다 (node마다 executor 1개, 3 = node 3개, 2026-12-08)
+      - --conf=spark.cores.max=3
       - --conf=spark.executor.cores=1
       - --conf=spark.executor.memory=1g
       - --conf=spark.executor.extraJavaOptions=-XX:G1PeriodicGCInterval=60000
@@ -490,15 +490,95 @@ services:
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
 
+  # 서버 한 대 = node-1(네트워크만 잡는 작은 컨테이너) + datanode-1 + spark-worker-1. 같은 이름·주소를 쓴다
+  # (사용자 확정 2026-12-01·12-08, 시험 09 M40). 옛 이름 datanode-1·spark-worker-1도 이 주소로 찾게 별칭을 둔다
+  node-1:
+    image: upbit-spark:local
+    pull_policy: never
+    container_name: upbit-node-1
+    hostname: node-1
+    init: true
+    entrypoint: ["sleep", "infinity"]
+    mem_limit: 32m
+    restart: unless-stopped
+    networks: {default: {aliases: [datanode-1, spark-worker-1]}}
+
+  # 서버 한 대 = node-2(네트워크만 잡는 작은 컨테이너) + datanode-2 + spark-worker-2. 같은 이름·주소를 쓴다
+  # (사용자 확정 2026-12-01·12-08, 시험 09 M40). 옛 이름 datanode-2·spark-worker-2도 이 주소로 찾게 별칭을 둔다
+  node-2:
+    image: upbit-spark:local
+    pull_policy: never
+    container_name: upbit-node-2
+    hostname: node-2
+    init: true
+    entrypoint: ["sleep", "infinity"]
+    mem_limit: 32m
+    restart: unless-stopped
+    networks: {default: {aliases: [datanode-2, spark-worker-2]}}
+
+  # 서버 한 대 = node-3(네트워크만 잡는 작은 컨테이너) + datanode-3 + spark-worker-3. 같은 이름·주소를 쓴다
+  # (사용자 확정 2026-12-01·12-08, 시험 09 M40). 옛 이름 datanode-3·spark-worker-3도 이 주소로 찾게 별칭을 둔다
+  node-3:
+    image: upbit-spark:local
+    pull_policy: never
+    container_name: upbit-node-3
+    hostname: node-3
+    init: true
+    entrypoint: ["sleep", "infinity"]
+    mem_limit: 32m
+    restart: unless-stopped
+    networks: {default: {aliases: [datanode-3, spark-worker-3]}}
+
   spark-worker-1:
     <<: *spark-worker
-    hostname: spark-worker-1
     container_name: upbit-spark-worker-1
+    network_mode: "service:node-1"
+    depends_on:
+      spark-master: {condition: service_healthy}
+      node-1: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh"]
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077,spark-master-2:7077", "--host", "node-1", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+      SPARK_WORKER_OPTS: -Dspark.worker.cleanup.enabled=true
+      SPARK_LOCAL_HOSTNAME: node-1
+      MALLOC_ARENA_MAX: "2"
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes: ["./hadoop:/opt/hadoop-conf:ro", "./node-member.sh:/node/node-member.sh:ro"]
 
   spark-worker-2:
     <<: *spark-worker
-    hostname: spark-worker-2
     container_name: upbit-spark-worker-2
+    network_mode: "service:node-2"
+    depends_on:
+      spark-master: {condition: service_healthy}
+      node-2: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh"]
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077,spark-master-2:7077", "--host", "node-2", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+      SPARK_WORKER_OPTS: -Dspark.worker.cleanup.enabled=true
+      SPARK_LOCAL_HOSTNAME: node-2
+      MALLOC_ARENA_MAX: "2"
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes: ["./hadoop:/opt/hadoop-conf:ro", "./node-member.sh:/node/node-member.sh:ro"]
+
+  spark-worker-3:
+    <<: *spark-worker
+    container_name: upbit-spark-worker-3
+    network_mode: "service:node-3"
+    depends_on:
+      spark-master: {condition: service_healthy}
+      node-3: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh"]
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077,spark-master-2:7077", "--host", "node-3", "--cores", "2", "--memory", "1g", "--work-dir", "/tmp/spark-work"]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+      SPARK_WORKER_OPTS: -Dspark.worker.cleanup.enabled=true
+      SPARK_LOCAL_HOSTNAME: node-3
+      MALLOC_ARENA_MAX: "2"
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes: ["./hadoop:/opt/hadoop-conf:ro", "./node-member.sh:/node/node-member.sh:ro"]
 
   hdfs-perms:
     image: apache/hadoop:3.4.3@sha256:127774dadab40ce84df7ac668a7a8c99945688b3fe336f1388f4477ca33e1529
@@ -527,21 +607,33 @@ services:
 
   datanode-1:
     <<: *datanode
-    hostname: datanode-1
     container_name: upbit-datanode-1
-    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-1:/hadoop"]
+    network_mode: "service:node-1"
+    depends_on:
+      hdfs-perms: {condition: service_completed_successfully}
+      node-1: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh", "hdfs", "datanode"]
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-1:/hadoop", "./node-member.sh:/node/node-member.sh:ro"]
 
   datanode-2:
     <<: *datanode
-    hostname: datanode-2
     container_name: upbit-datanode-2
-    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-2:/hadoop"]
+    network_mode: "service:node-2"
+    depends_on:
+      hdfs-perms: {condition: service_completed_successfully}
+      node-2: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh", "hdfs", "datanode"]
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-2:/hadoop", "./node-member.sh:/node/node-member.sh:ro"]
 
   datanode-3:
     <<: *datanode
-    hostname: datanode-3
     container_name: upbit-datanode-3
-    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-3:/hadoop"]
+    network_mode: "service:node-3"
+    depends_on:
+      hdfs-perms: {condition: service_completed_successfully}
+      node-3: {condition: service_started}
+    entrypoint: ["/bin/bash", "/node/node-member.sh", "hdfs", "datanode"]
+    volumes: [*hdfs-core, *hdfs-site, "hdfs-dn-3:/hadoop", "./node-member.sh:/node/node-member.sh:ro"]
 
   # HDFS 기본 폴더 만들기. 끝나면 종료
   hdfs-init:
