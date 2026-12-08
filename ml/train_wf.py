@@ -50,6 +50,36 @@ def gbm(rounds, threads, **over):
     return lgb.LGBMClassifier(**kw)
 
 
+def other_models(threads):
+    """05 5절 M1(로지스틱, 표준화·클래스 균형)과 표 데이터용 트리 모델들. 설정은 고정."""
+    from sklearn.ensemble import (
+        ExtraTreesClassifier,
+        HistGradientBoostingClassifier,
+        RandomForestClassifier,
+    )
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    return {
+        "M1_logistic": make_pipeline(
+            StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=2000)
+        ),
+        "HGB": HistGradientBoostingClassifier(
+            max_iter=300, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=100,
+            random_state=7,
+        ),
+        "RF": RandomForestClassifier(
+            n_estimators=300, min_samples_leaf=50, max_features="sqrt", n_jobs=threads,
+            random_state=7,
+        ),
+        "ExtraTrees": ExtraTreesClassifier(
+            n_estimators=300, min_samples_leaf=50, max_features="sqrt", n_jobs=threads,
+            random_state=7,
+        ),
+    }  # fmt: skip
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -64,6 +94,9 @@ def main() -> int:
         "--drop-stable", action="store_true", help="스테이블코인을 뺌(plan.STABLECOINS)"
     )
     ap.add_argument("--search", action="store_true", help="F1로 plan.SEARCH_GRID 탐색")
+    ap.add_argument(
+        "--models", action="store_true", help="F1로 다른 모델 비교(로지스틱·HGB·RF·ExtraTrees)"
+    )
     a = ap.parse_args()
     t_all = time.time()
     man = json.load(open(os.path.join(a.data, "manifest.json"), encoding="utf-8"))
@@ -98,6 +131,7 @@ def main() -> int:
         "rounds": a.rounds,
         "drop_stable": a.drop_stable,
         "search_grid": list(plan.SEARCH_GRID) if a.search else None,
+        "models_mode": a.models,
         "folds": [],
     }
     for train_days, test_day in folds:
@@ -140,6 +174,19 @@ def main() -> int:
         M["B1_vol_ratio_60"] = score(y[te], X0[te, cols.index("vol_ratio_60")], False)
         M["R_range_1m"] = score(y[te], X0[te, cols.index("range_1m")], False)
         M["R_range_1m_norm"] = score(y[te], X1[te, len(cols) + SCALE.index("range_1m")], False)
+        if a.models:
+            for name, mdl in other_models(a.threads).items():
+                t = time.time()
+                mdl.fit(X1[tr], y[tr])
+                M[name] = score(y[te], mdl.predict_proba(X1[te])[:, 1], True)
+                M[name]["train_s"] = round(time.time() - t, 2)
+            t = time.time()
+            g = gbm(a.rounds, a.threads, **plan.SEARCH_GRID[11])
+            g.fit(X1[tr], y[tr])
+            M["LGBM_S11"] = score(y[te], g.predict_proba(X1[te])[:, 1], True)
+            M["LGBM_S11"]["train_s"] = round(time.time() - t, 2)
+            out["folds"].append(res)
+            continue
         if a.search:
             for i, over in enumerate(plan.SEARCH_GRID):
                 t = time.time()
