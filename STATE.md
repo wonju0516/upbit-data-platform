@@ -42,7 +42,7 @@
   4. **Kafka UI 도입 끝(M85)**: Tailscale 기기에서 PC 주소 9103. 읽기 전용
   4-1. T-025 배포 끝(M91). 다음 SILENCE 끊김이 SERVER_CLOSE·UPBIT로 적히는지, 하루 Discord 전송 수가 줄었는지 확인(M89)
   4-2. 노트북 API 교체 끝(12-08, M92). 남은 것: 브라우저에서 현재가가 초 단위로 바뀌는지 눈으로 확인
-  4-4. **노드 묶기 적용(사용자 확정, 미적용)**: DataNode 3대에 worker를 하나씩 붙여 node 3개로(M40 구성, `docker/node-member.sh`). worker 3이 늘어 약 1GB 더 듦(WSL 안). 적용 때 DataNode·worker를 하나씩 다시 켜 저장 앱이 잠깐 멈춤 → 배치 시간(10:30~11:40) 피해서
+  4-4. **노드 묶기 적용 끝(M105)**, 남은 것: 12-08 일일 배치 검사로 다시 켠 시간 빠짐·중복 확인, 화면 표 신선도 경보(T-028).
   4-5. **T-011(Windows-WSL 연결)**: 12-07 밤 가장 심하게 재발. 다시 보내기로 넘길 뿐 원인 모름. 후보: 웹 검사를 WSL 안 node로(설치 승인 필요)
   4-3. **수집기 2대 시험 중(12-08 09:05 KST~)**: `upbit-collector-b`(producer-b, 시험 토픽 `test-b.*`). 실제 끊김이 몇 번 쌓이면(하루쯤) `python3 tools/gap_overlap.py --since 2026-12-08T00:06:30`로 1대 공백·함께 빈 시간·메운 공백 수를 원장에 적고 09 D7 판정(M번호). 메모리 41MiB. 2대로 바꾸려면 11 M-003·공백 정의·silver_check·recon·exporter 변경(사용자 승인). 끄기: `docker compose -f docker/compose.yml --profile collector-b stop collector-b`
   4-4. **2주 전 할 일(사용자 '일단 b로', 09 9절 제안)**: S3 백업(09 3절 확정: Bronze만 매일 HDFS → S3 distcp, AWS 계정·버킷 전용 권한·키 입력은 사용자), worker 3대 부하 시험, ML 튜닝(피처 v2·전체 마켓·탐색), 실시간 예측 경로·매일 재학습 배치·화면 위험도, 침묵 기준 확정, 개발 데이터 삭제(목록 확인)·디스크 압축, 그 뒤 2주 시작
@@ -173,6 +173,7 @@
 
 ## 최근 변경
 
+- 2026-12-08 · Claude · 노드 묶기 운영 적용(사용자 확정): node 3개 = DataNode + worker, worker 3·저장 앱 executor 3, 복제 부족 0 · 09 M105. 점검 중 화면 확정 캔들·현재가가 17:50부터 1시간 30분 멈춘 것을 발견 — 끊긴 옛 DB 연결이 잠금을 쥐어 다시 뜬 복사가 기다림, 옛 연결 끊고 67분 다시 채움, keepalive·lock_timeout으로 막음 · 14 T-028, notes/08. 경보가 없었음
 - 2026-12-08 · Claude · PR-AUC 재측정(회차별 마켓 선택): LightGBM v1 0.593 → v2 0.625(양성 0.218), 고치기 전과 거의 같음 · 09 M103, notes/07. 12-07 배치 최종: 대사·VACUUM 성공, contract FAIL 1(학습셋 칸이 데이터 사전에 없음, C-052) → 사전 고치고 v2 학습셋은 `train_dataset_v2`로. WSL docker로 바꾼 뒤 학습셋 Parquet이 Windows 폴더에 안 써지던 것 고침(d93b867)
 - 2026-12-08 · Claude · 16:51 체결 수집 지연 p99 7.26초 원인: 수집기 A의 체결 연결 하나만 8.1초 멈춤, 같은 시각 B는 정상(R20261208-080707-1ab5c5). 오늘 8시간 PC 정지 말고는 A·B 체결 멈춤이 겹친 적 없음(R20261208-081156-093c71, 09 D7 근거). Bronze 밀림을 파티션별로도 냄(`upbit_kafka_consumer_lag_partition`, Grafana 패널 추가, 노트북 반영·값 확인) — 토픽 합계로는 한 파티션만 밀리는지 안 보였음(외부 지적)
 - 2026-12-08 · Claude · 화면에 다음 5분 급변동 확률 표시: 목록 칩(높음 50%↑·주의 25%↑·낮음)·확률순 정렬, 상세 120분 추이, API `risk_prob`·`/api/markets/{market}/risk`. 노트북 배포 뒤 브라우저 확인(61마켓 표시). 배포 직후 브라우저가 옛 화면을 띄우던 것(캐시 설정 없음)을 index.html no-cache로 고침. **한계 발견**: 오늘 거래대금 상위 20개 중 7개(스테이블 USDT 빼고)가 예측 없음 — 모델 마켓이 학습 때 61개로 고정 · 10
