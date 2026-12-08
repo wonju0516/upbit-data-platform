@@ -82,6 +82,13 @@ upbit-data-platform/
 - `tests/scenarios/recon_row_count_cases.py`: 임시 Delta 폴더에서 날짜 경계·당일 덮어쓰기·다른 날 보존·입력 버전 고정·읽기 실패 시험.
 - `tools/run_checks.py --date <날짜> recon-cases` / `recon`: 기존 감시·작업 표시로 시험 및 저장 배치 실행. 두 배치는 이미지의 기존 `spark` 사용자로 실행하며 HDFS 권한은 바꾸지 않음.
 
+## 수집기 2대 시험·ML 탐색 (2026-12-08)
+
+- `docker/compose.yml` `collector-b`(profile `collector-b`): 시험용 두 번째 수집기. `ingest/producer.py --topic-prefix=test-b.`로 시험 토픽에만 씀(운영 토픽·Bronze와 섞이지 않음), 상태·버퍼는 `data/ingest-b/`.
+- `tools/gap_overlap.py`·`tests/unit/test_gap_overlap.py`: 두 수집기의 공백 기록을 겹쳐 1대 공백·함께 빈 시간·메운 공백 수를 종류별로 셈(09 D7).
+- `ml/train_wf.py --drop-stable --search|--models`: 스테이블코인 제외, 하이퍼파라미터 탐색(`ml/plan.py` SEARCH_GRID, 20개 이하를 `check_grid`로 막음), 다른 모델 비교. 결과는 노트북 학습셋 폴더의 `wf_result_<tag>.json`(git 밖).
+- `notes/07_ml_results.md`: ML 결과 요약(원장 run_id).
+
 ## Airflow 일일 배치 (코드 준비·미배포)
 
 - `dags/daily_checks.py`: 노트북 DAG와 Airflow 없이 읽는 순서·의존·날짜·명령 함수. 계산은 PC 실행기.
