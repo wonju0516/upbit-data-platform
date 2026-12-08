@@ -8,6 +8,9 @@ services:
     # Airflow와 같은 고정판(09 9-1절 PostgreSQL 16.16 예외, 노트북에 이미 있음)
     image: postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998
     container_name: upbit-serve-postgres
+    # 끊긴 클라이언트(PC→노트북 연결이 끊김)를 약 2분 안에 알아채 연결을 닫고 잠금을 푼다(14 T-028).
+    # 운영 DB에는 ALTER SYSTEM으로 같은 값을 넣었고, 다시 만들 때는 이 설정이 쓰인다
+    command: ["postgres", "-c", "tcp_keepalives_idle=60", "-c", "tcp_keepalives_interval=10", "-c", "tcp_keepalives_count=6"]
     environment:
       POSTGRES_DB: upbit_serve
       POSTGRES_USER: serve

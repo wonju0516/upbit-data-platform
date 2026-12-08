@@ -1,5 +1,8 @@
 -- 화면용 PostgreSQL 표 (docs/04 7절, contracts serve 계층). Gold가 원본이고 이 표는 복사본이다.
 -- 같은 행을 다시 보내도 결과가 같게 기본 키로 upsert한다(pipelines/serve_sync.py).
+-- 이 파일을 실행한 연결은 잠금을 30초 넘게 기다리지 않는다. 끊긴 옛 연결이 표를 잡고 있으면 시작 단계에서
+-- 끝없이 기다리던 일(2026-12-08 17:50~19:20, 14 T-028)을 오류로 바꿔 컨테이너가 다시 시도하게 한다.
+SET lock_timeout = '30s';
 CREATE TABLE IF NOT EXISTS serve_candle_1m (
     market        TEXT        NOT NULL,
     minute_start  TIMESTAMPTZ NOT NULL,
