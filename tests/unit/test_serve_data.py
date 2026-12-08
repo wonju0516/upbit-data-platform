@@ -59,6 +59,16 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(sd.LIVE_CANDLE_SQL.split("FROM")[0], sd.CANDLE_SQL.split("FROM")[0])
 
 
+class OffsetTest(unittest.TestCase):
+    def test_next_minute_plus_offset(self):
+        now = datetime(2026, 12, 8, 6, 35, 20, tzinfo=UTC)
+        self.assertEqual(sd.seconds_to_offset(now, 8), 48)
+        self.assertEqual(sd.seconds_to_offset(now.replace(second=3), 8), 5)
+        self.assertEqual(
+            sd.seconds_to_offset(now.replace(second=8), 8), 60
+        )  # 바로 그 시각이면 다음 분
+
+
 class NormTest(unittest.TestCase):
     def rows(self):
         return [

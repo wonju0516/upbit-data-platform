@@ -171,3 +171,11 @@ def seconds_until(now: datetime, hhmm: str) -> int:
     if nxt <= now:
         nxt += timedelta(days=1)
     return int((nxt - now).total_seconds())
+
+
+def seconds_to_offset(now: datetime, offset_s: float) -> float:
+    """다음 '분 + offset_s초'까지 초. 1분 예측을 실시간 집계가 분을 쓴 직후에 맞춘다."""
+    nxt = now.replace(second=0, microsecond=0) + timedelta(seconds=offset_s)
+    while nxt <= now:
+        nxt += timedelta(minutes=1)
+    return (nxt - now).total_seconds()

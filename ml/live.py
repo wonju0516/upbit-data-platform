@@ -74,6 +74,12 @@ def main() -> int:
     ap.add_argument("--every", type=int, default=60)
     ap.add_argument("--schema", default="", help="시작할 때 실행할 표 정의 SQL")
     ap.add_argument("--no-live", action="store_true", help="실시간 1분 집계 없이 확정 분만")
+    ap.add_argument(
+        "--offset",
+        type=float,
+        default=8.0,
+        help="매분 몇 초에 예측할지(실시간 집계는 분 끝 약 5~7초 뒤 씀)",
+    )
     a = ap.parse_args()
     dsn = os.environ.get("UPBIT_SERVE_DSN")
     if not dsn:
@@ -108,7 +114,10 @@ def main() -> int:
                 out = {"error": f"{type(e).__name__}: {e}"}
             out["seconds"] = round(time.time() - t0, 1)
             print(f"LIVE {json.dumps(out, ensure_ascii=False)}", flush=True)
-            time.sleep(max(1.0, a.every - (time.time() - t0)))
+            if a.no_live:
+                time.sleep(max(1.0, a.every - (time.time() - t0)))
+            else:
+                time.sleep(sd.seconds_to_offset(datetime.now(UTC), a.offset))
 
 
 if __name__ == "__main__":
