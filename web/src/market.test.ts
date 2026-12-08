@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { changePct, direction, formatChange, formatKrwShort, sparkPath } from "./market";
+import {
+  changePct,
+  direction,
+  formatChange,
+  formatKrwShort,
+  formatRisk,
+  riskLevel,
+  sparkPath,
+} from "./market";
 import { href, parseHash } from "./route";
 import {
   DEFAULTS,
@@ -113,5 +121,22 @@ describe("현재가 조회 간격", () => {
   it("DB 반영 간격(2초)과 같고 차트 조회 간격보다 짧다", () => {
     expect(LIVE_PRICE_MS).toBe(2000);
     expect(LIVE_PRICE_MS).toBeLessThan(Math.min(...REFRESH) * 1000);
+  });
+});
+
+describe("riskLevel·formatRisk", () => {
+  it("구간 경계와 빈 값", () => {
+    expect(riskLevel(0.5)).toBe("high");
+    expect(riskLevel(0.4999)).toBe("mid");
+    expect(riskLevel(0.25)).toBe("mid");
+    expect(riskLevel(0.2499)).toBe("low");
+    expect(riskLevel(0)).toBe("low");
+    expect(riskLevel(null)).toBe("none");
+    expect(riskLevel(Number.NaN)).toBe("none");
+  });
+  it("정수 %로 보이고 빈 값은 -", () => {
+    expect(formatRisk(0.834)).toBe("83%");
+    expect(formatRisk(0.005)).toBe("1%");
+    expect(formatRisk(undefined)).toBe("-");
   });
 });

@@ -23,7 +23,13 @@ export type Market = {
   spread_bps: number | null;
   /** 그 60분 전 스프레드(bps) */
   spread_bps_60m_ago: number | null;
+  /** 최근 10분 안의 마지막 1분 예측: 다음 5분 안에 급변동이 올 확률(0~1). 없으면 null */
+  risk_prob: number | null;
+  /** 그 예측의 기준 분 */
+  risk_minute: string | null;
 };
+
+export type RiskMinute = { minute_start: string; prob: number };
 
 export type OrderbookMinute = {
   minute_start: string;
@@ -47,4 +53,6 @@ export const api = {
     get<Candle[]>(`/api/markets/${encodeURIComponent(m)}/candles?minutes=${minutes}`),
   orderbook: (m: string, minutes = 60) =>
     get<OrderbookMinute[]>(`/api/markets/${encodeURIComponent(m)}/orderbook?minutes=${minutes}`),
+  risk: (m: string, minutes = 120) =>
+    get<RiskMinute[]>(`/api/markets/${encodeURIComponent(m)}/risk?minutes=${minutes}`),
 };

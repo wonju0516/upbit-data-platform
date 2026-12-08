@@ -28,6 +28,8 @@ function m(market: string, closes: number[] | null, extra: Partial<Market> = {})
       synced_at: null,
       notional_60m: null,
       closes_60m: closes,
+      risk_prob: null,
+      risk_minute: null,
       spread_bps: null,
       spread_bps_60m_ago: null,
       ...extra,

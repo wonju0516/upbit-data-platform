@@ -88,7 +88,8 @@ def markets(db: DbDep) -> list[dict]:
     """마켓 목록, 현재가(실시간 표가 마지막 확정 분보다 새로우면 그 값, 아니면 마지막 1분 종가)와
     그 시각(price_at), 마지막 확정 1분 캔들의 종가(candle_close)·그 분·동기화 시각,
     마지막 분까지 60분의 거래대금 합과 1분 종가 목록(화면의 변동률·추세선),
-    마지막 호가 분의 스프레드와 그 60분 전 스프레드(화면의 스프레드 칸·낮은 마켓)."""
+    마지막 호가 분의 스프레드와 그 60분 전 스프레드(화면의 스프레드 칸·낮은 마켓),
+    최근 10분 안의 마지막 1분 예측(다음 5분 급변동 확률 risk_prob와 그 분 risk_minute, 09 M102)."""
     return clean(
         db.rows(
             "SELECT m.market, m.korean_name, m.english_name, m.is_warning, m.caution_flags,"
@@ -97,7 +98,8 @@ def markets(db: DbDep) -> list[dict]:
             "  THEN t.trade_price ELSE c.close END AS close, c.close AS candle_close,"
             " GREATEST(t.event_at, c.minute_start + interval '1 minute') AS price_at,"
             " c.minute_start AS last_minute, c.synced_at,"
-            " w.notional_60m, w.closes_60m, o.spread_bps, p.spread_bps_60m_ago"
+            " w.notional_60m, w.closes_60m, o.spread_bps, p.spread_bps_60m_ago,"
+            " r.risk_prob, r.risk_minute"
             " FROM serve_market_current m LEFT JOIN LATERAL ("
             "  SELECT close, minute_start, synced_at FROM serve_candle_1m c"
             "  WHERE c.market = m.market ORDER BY minute_start DESC LIMIT 1"
@@ -114,7 +116,11 @@ def markets(db: DbDep) -> list[dict]:
             "  WHERE q.market = m.market"
             "  AND q.minute_start <= o.minute_start - interval '60 minutes'"
             "  ORDER BY minute_start DESC LIMIT 1"
-            " ) p ON true LEFT JOIN serve_ticker_live t ON t.market = m.market"
+            " ) p ON true LEFT JOIN LATERAL ("
+            "  SELECT prob AS risk_prob, minute_start AS risk_minute FROM serve_prediction r"
+            "  WHERE r.market = m.market AND r.minute_start > now() - interval '10 minutes'"
+            "  ORDER BY minute_start DESC LIMIT 1"
+            " ) r ON true LEFT JOIN serve_ticker_live t ON t.market = m.market"
             " ORDER BY m.market"
         )
     )
@@ -154,6 +160,16 @@ def orderbook(
         " ask_size_l1_5_close, snapshot_count, last_event_at"
     )
     return recent(db, "serve_orderbook_1m", cols, market, minutes)
+
+
+@app.get("/api/markets/{market}/risk")
+def risk(
+    market: MarketId,
+    db: DbDep,
+    minutes: Annotated[int, Query(ge=1, le=MAX_MINUTES)] = 120,
+) -> list[dict]:
+    """그 마켓의 1분 예측(다음 5분 급변동 확률) 최근 minutes분."""
+    return recent(db, "serve_prediction", "minute_start, prob", market, minutes)
 
 
 @app.get("/api/recon/daily")

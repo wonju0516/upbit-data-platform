@@ -139,3 +139,23 @@ export function bookSentence(imb: number, bid: number, ask: number): string {
     ? `호가 불균형은 ${v}로 ${head}고, 1~5호가 잔량도 ${side} 쪽이 더 많아요.`
     : `호가 불균형은 ${v}로 ${head}지만, 1~5호가 잔량은 ${side} 쪽이 더 많아요.`;
 }
+
+export type RiskLevel = "high" | "mid" | "low" | "none";
+
+/** 급변동 확률 구간(제안): 50% 이상 높음, 25% 이상 주의, 그 밑 낮음. 값이 없으면 none. */
+export function riskLevel(p: number | null | undefined): RiskLevel {
+  if (p == null || !Number.isFinite(p)) return "none";
+  return p >= 0.5 ? "high" : p >= 0.25 ? "mid" : "low";
+}
+
+export const RISK_LABEL: Record<RiskLevel, string> = {
+  high: "높음",
+  mid: "주의",
+  low: "낮음",
+  none: "예측 없음",
+};
+
+/** 확률을 정수 %로. 값이 없으면 "-". */
+export function formatRisk(p: number | null | undefined): string {
+  return p == null || !Number.isFinite(p) ? "-" : `${Math.round(p * 100)}%`;
+}

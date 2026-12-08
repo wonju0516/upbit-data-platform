@@ -1,7 +1,7 @@
 // 여러 화면이 같이 쓰는 작은 조각. 모양은 tokens.css(시안) 클래스를 쓴다.
 import { type CSSProperties, type ReactNode, useId, useState } from "react";
 import { coinMark, coinTone } from "./coin";
-import { direction, formatChange, sparkPath } from "./market";
+import { direction, formatChange, formatRisk, RISK_LABEL, riskLevel, sparkPath } from "./market";
 
 /** 시안의 선 아이콘(24칸, 선 1.8). */
 const ICONS = {
@@ -338,5 +338,17 @@ export function AreaChart(props: {
         <span>{f(lo)}</span>
       </div>
     </div>
+  );
+}
+
+const RISK_CHIP = { high: "red", mid: "wn", low: "fl", none: "fl" } as const;
+
+/** 다음 5분 급변동 확률 칩: "83% 높음". 색만으로 구분하지 않게 글자를 함께 쓴다. */
+export function RiskChip({ p }: { p: number | null | undefined }) {
+  const lv = riskLevel(p);
+  return (
+    <span className={`chip ${RISK_CHIP[lv]}`} title="다음 5분 안에 급변동이 올 확률(모델 예측)">
+      {lv === "none" ? RISK_LABEL.none : `${formatRisk(p)} ${RISK_LABEL[lv]}`}
+    </span>
   );
 }

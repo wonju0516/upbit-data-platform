@@ -110,6 +110,23 @@ class ApiTest(unittest.TestCase):
         self.assertIn("AS price_at", sql)
         self.assertIn("c.close AS candle_close", sql)
 
+    def test_markets_carry_recent_prediction_only(self):
+        """위험도는 최근 10분 안의 마지막 예측만 붙인다(예측이 멈추면 비운다)."""
+        self.c.get("/api/markets")
+        sql = self.db.calls[-1][0]
+        self.assertIn("FROM serve_prediction r", sql)
+        self.assertIn("r.minute_start > now() - interval '10 minutes'", sql)
+        self.assertIn("r.risk_prob, r.risk_minute", sql)
+
+    def test_risk_history_uses_recent_rows(self):
+        r = self.c.get("/api/markets/KRW-BTC/risk?minutes=60")
+        self.assertEqual(r.status_code, 200)
+        sql, params = self.db.calls[-1]
+        self.assertIn("SELECT minute_start, prob FROM serve_prediction", sql)
+        self.assertEqual(params, ("KRW-BTC", "KRW-BTC", 60))
+        self.assertEqual(self.c.get("/api/markets/KRW-NOPE/risk").status_code, 404)
+        self.assertEqual(self.c.get("/api/markets/KRW-BTC/risk?minutes=0").status_code, 422)
+
     def test_no_dsn_is_503(self):
         api.app.dependency_overrides.clear()
         import os

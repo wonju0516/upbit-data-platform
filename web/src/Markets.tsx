@@ -3,15 +3,16 @@ import type { Shared } from "./App";
 import { formatPrice, kst } from "./chart";
 import { breadth, direction, formatKrwShort, type Row, withChange } from "./market";
 import { href } from "./route";
-import { Card, Change, Flash, Icon, MarketName, Seg, Spark, Star } from "./ui";
+import { Card, Change, Flash, Icon, MarketName, RiskChip, Seg, Spark, Star } from "./ui";
 
 type Filter = "all" | "up" | "down" | "warn" | "fav";
-type Sort = "value" | "move" | "name" | "spread";
+type Sort = "value" | "move" | "risk" | "name" | "spread";
 const PAGE = 16;
 const MIN_VALUE = 1e8;
 const SORTS: [Sort, string][] = [
   ["value", "거래대금순"],
   ["move", "변동순"],
+  ["risk", "급변동 확률순"],
   ["spread", "스프레드 낮은순"],
   ["name", "이름순"],
 ];
@@ -50,9 +51,11 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
         ? a.korean_name.localeCompare(c.korean_name, "ko")
         : sort === "move"
           ? Math.abs(c.pct ?? 0) - Math.abs(a.pct ?? 0)
-          : sort === "spread"
-            ? (a.spread_bps ?? Infinity) - (c.spread_bps ?? Infinity)
-            : (c.notional_60m ?? 0) - (a.notional_60m ?? 0),
+          : sort === "risk"
+            ? (c.risk_prob ?? -1) - (a.risk_prob ?? -1)
+            : sort === "spread"
+              ? (a.spread_bps ?? Infinity) - (c.spread_bps ?? Infinity)
+              : (c.notional_60m ?? 0) - (a.notional_60m ?? 0),
     );
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const p = Math.min(page, pages - 1);
@@ -100,7 +103,7 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
           <h1>{filter === "fav" ? "관심 마켓" : "마켓"}</h1>
           <p className="sub">
             행을 누르면 <b>분봉과 호가</b>를 볼 수 있어요. 막대는 전체 마켓 기준이라 비트코인이 가득
-            차요.
+            차요. 급변동 확률은 모델이 1분마다 내는 예측이고, 거래대금 상위 마켓만 있어요.
           </p>
         </div>
       </div>
@@ -191,6 +194,7 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
                 <th>마켓</th>
                 <th className="r">현재가 (원)</th>
                 <th className="r">60분 변동</th>
+                <th>5분 급변동 확률</th>
                 <th>60분 거래대금 (전체 마켓 기준)</th>
                 <th className="r">스프레드</th>
                 <th>추세</th>
@@ -223,6 +227,9 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
                   </td>
                   <td className="r">
                     <Change pct={r.pct} />
+                  </td>
+                  <td>
+                    <RiskChip p={r.risk_prob} />
                   </td>
                   <td>
                     <div className="bar-cell wide">

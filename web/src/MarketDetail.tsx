@@ -3,8 +3,8 @@ import { api } from "./api";
 import type { Shared } from "./App";
 import { CandleChart } from "./CandleChart";
 import { candleFreshness, formatPrice, kst } from "./chart";
-import { bookSentence, changePct, formatKrwShort } from "./market";
-import { AreaChart, Card, CardHead, Change, Coin, Flash, Seg, Star } from "./ui";
+import { bookSentence, changePct, formatKrwShort, formatRisk } from "./market";
+import { AreaChart, Card, CardHead, Change, Coin, Flash, RiskChip, Seg, Star } from "./ui";
 import { usePoll } from "./usePoll";
 
 const SPANS = [
@@ -18,6 +18,7 @@ export function MarketDetail(s: Shared & { market: string }) {
   const every = s.settings.refreshSec * 1000;
   const candles = usePoll(() => api.candles(s.market, span), `${s.market}/${span}`, every);
   const ob = usePoll(() => api.orderbook(s.market, 60), s.market, every);
+  const risk = usePoll(() => api.risk(s.market, 120), s.market, every);
   const m = s.markets.find((x) => x.market === s.market);
   const pct = changePct(m?.closes_60m);
   const f = candleFreshness(m?.last_minute, s.now);
@@ -71,6 +72,36 @@ export function MarketDetail(s: Shared & { market: string }) {
           <CandleChart key={span} candles={candles.data ?? []} />
         )}
         {candles.error && <p className="error">캔들 갱신 실패: {candles.error}</p>}
+      </Card>
+
+      <Card delay={0.1}>
+        <CardHead
+          title="다음 5분 급변동 확률"
+          sub="모델이 1분마다 내는 예측이에요. 급변동은 5분 변동 폭이 평소 상위 20%에 드는 것"
+        >
+          <RiskChip p={m?.risk_prob} />
+        </CardHead>
+        {risk.loading ? (
+          <p className="empty">예측을 불러오는 중…</p>
+        ) : (risk.data ?? []).length === 0 ? (
+          <p className="empty">
+            이 마켓은 예측이 없어요. 거래대금 상위 마켓만 예측하고, 스테이블코인은 빼요.
+          </p>
+        ) : (
+          <>
+            <AreaChart
+              values={(risk.data ?? []).map((r) => r.prob * 100)}
+              color="var(--up)"
+              label="급변동 확률 추이(%)"
+              digits={0}
+            />
+            <p className="mut">
+              최근 120분 · 마지막 예측 {kst(risk.data?.at(-1)?.minute_start)} 기준{" "}
+              {formatRisk(risk.data?.at(-1)?.prob)}. 투자 조언이 아니에요.
+            </p>
+          </>
+        )}
+        {risk.error && <p className="error">예측 갱신 실패: {risk.error}</p>}
       </Card>
 
       <div className="grid2 g-half">
