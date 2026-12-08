@@ -40,6 +40,11 @@ def main() -> int:
     ap.add_argument("--markets", type=int, default=15)
     ap.add_argument("--out", default="/ml-out")
     ap.add_argument("--feature-version", choices=("v1", "v2"), default="v1")
+    ap.add_argument(
+        "--select-until",
+        type=date.fromisoformat,
+        help="후보 마켓을 이 UTC 날짜 전 거래대금으로만 고름(첫 시험 날 이하)",
+    )
     a = ap.parse_args()
     fv = v2 if a.feature_version == "v2" else v1
     t_all = time.time()
@@ -52,6 +57,8 @@ def main() -> int:
     cand, ob = cand.where(span), ob.where(span)
 
     sel_end = plan.selection_end(a.start, a.end)
+    if a.select_until:
+        sel_end = min(sel_end, datetime(*a.select_until.timetuple()[:3], tzinfo=UTC))
     notional = {
         r.market: float(r.n or 0)
         for r in cand.where(F.col("minute_start") < F.lit(sel_end))
@@ -67,7 +74,7 @@ def main() -> int:
     def ts(c):
         return F.unix_timestamp(c).alias(c)
 
-    num = ["high", "low", "close", "volume", "buy_volume"]
+    num = ["high", "low", "close", "volume", "buy_volume", "notional"]
     crow = (
         cand.where(F.col("market").isin(markets))
         .select(
@@ -173,6 +180,8 @@ def main() -> int:
             T.StructField("label", T.IntegerType()),
             T.StructField("future_range", T.DoubleType()),
             T.StructField("dataset_version", T.StringType()),
+            # 피처가 아닌 메타 칸: walk-forward가 회차마다 학습 기간 거래대금으로 마켓을 고를 때 씀
+            T.StructField("notional_1m", T.DoubleType()),
             *[T.StructField(c, T.DoubleType()) for c in cols],
         ]
     )
@@ -180,9 +189,10 @@ def main() -> int:
     def num_of(v):
         return None if v is None else float(v)
 
+    notional = {(m, c["minute_start"]): c["notional"] for m in candles for c in candles[m]}
     data = [
         (r["market"], r["minute_start"], r["split"], r["label"], r["future_range"], version,
-         *[num_of(r[c]) for c in cols])
+         num_of(notional.get((r["market"], r["minute_start"]))), *[num_of(r[c]) for c in cols])
         for r in used
     ]  # fmt: skip
     df = spark.createDataFrame(data, schema).cache()

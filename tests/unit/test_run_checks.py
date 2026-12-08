@@ -54,7 +54,11 @@ class RunChecksTest(unittest.TestCase):
         )
         a.feature_version = "v2"
         self.assertEqual(rc.job_args("ml-build", a)[-1], "--feature-version=v2")
-        a.feature_version = "v1"
+        a.markets, a.select_until = 32, "2026-12-02"
+        self.assertEqual(
+            rc.job_args("ml-build", a)[-2:], ["--markets=32", "--select-until=2026-12-02"]
+        )
+        a.feature_version, a.markets, a.select_until = "v1", 0, ""
         cmd = rc.docker_cmd("C:\\repo", rc.job_args("ml-build", a))
         self.assertIn("C:\\repo\\ml:/app/ml:ro", cmd)
         self.assertIn("C:\\repo\\data\\ml:/ml-out:rw", cmd)

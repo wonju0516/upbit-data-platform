@@ -97,6 +97,12 @@ def main() -> int:
     )
     ap.add_argument("--search", action="store_true", help="F1로 plan.SEARCH_GRID 탐색")
     ap.add_argument(
+        "--fold-top",
+        type=int,
+        default=0,
+        help="회차마다 그 학습 기간 거래대금 상위 N(+BTC)만 씀(학습셋에 notional_1m 필요)",
+    )
+    ap.add_argument(
         "--models", action="store_true", help="F1로 다른 모델 비교(로지스틱·HGB·RF·ExtraTrees)"
     )
     a = ap.parse_args()
@@ -109,6 +115,13 @@ def main() -> int:
     ts = tab.column("minute_start").to_pylist()
     ts = [t.replace(tzinfo=UTC) if t.tzinfo is None else t for t in ts]
     fr = np.array(tab.column("future_range").to_pylist(), dtype=float)
+    if a.fold_top and "notional_1m" not in tab.column_names:
+        raise SystemExit("--fold-top에는 notional_1m 칸이 있는 학습셋이 필요합니다")
+    notional = (
+        np.nan_to_num(np.array(tab.column("notional_1m").to_pylist(), dtype=float))
+        if a.fold_top
+        else None
+    )
     X = np.column_stack([np.array(tab.column(c).to_pylist(), dtype=float) for c in cols])
 
     keep = np.array([not plan.excluded(t) for t in ts])
@@ -134,11 +147,19 @@ def main() -> int:
         "drop_stable": a.drop_stable,
         "search_grid": list(plan.SEARCH_GRID) if a.search else None,
         "models_mode": a.models,
+        "fold_top": a.fold_top,
         "folds": [],
     }
     for train_days, test_day in folds:
         tr = keep & (day < test_day) & np.array([plan.in_train(t, test_day) for t in ts])
         te = keep & (day == test_day)
+        fold_markets = None
+        if a.fold_top:  # 시험 날 정보가 마켓 고르기에 섞이지 않게 회차의 학습 구간만 씀
+            byn = {m: float(notional[tr & (mk == m)].sum()) for m in markets}
+            fold_markets = plan.pick_markets(byn, a.fold_top, "KRW-BTC")
+            inm = np.isin(mk, fold_markets)
+            tr &= inm
+            te &= inm
         th = {
             m: float(np.percentile(fr[tr & (mk == m)], q * 100))
             for m in markets
@@ -167,6 +188,7 @@ def main() -> int:
         res = {
             "test_day": str(test_day),
             "train_days": len(train_days),
+            "markets": fold_markets,
             "rows": {"train": int(tr.sum()), "test": int(te.sum())},
             "pos": {"train": float(y[tr].mean()), "test": float(y[te].mean())},
             "models": {},
