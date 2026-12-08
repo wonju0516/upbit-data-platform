@@ -191,9 +191,9 @@ groups:
         execErrState: Error
         for: 2m
         labels: {severity: general}
-        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대", value: "{{ $values.A.Value }}대 / 2대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대", value: "{{ $values.A.Value }}대 / 3대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: spark-exec
         title: "executor 부족"
@@ -202,9 +202,9 @@ groups:
         execErrState: Error
         for: 3m
         labels: {severity: general}
-        annotations: {summary: "executor {{ $values.A.Value }}개", value: "{{ $values.A.Value }}개 / 2개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
+        annotations: {summary: "executor {{ $values.A.Value }}개", value: "{{ $values.A.Value }}개 / 3개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: spark-restart
         title: "스트리밍 앱 다시 시작됨"
@@ -383,9 +383,9 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대 (30분 넘게 계속)", value: "{{ $values.A.Value }}대 / 2대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
+        annotations: {summary: "살아 있는 worker {{ $values.A.Value }}대 (30분 넘게 계속)", value: "{{ $values.A.Value }}대 / 3대", impact: "처리 능력이 줄어 배치가 늦어집니다. 0대면 처리가 멈춥니다", action: "PC에서 꺼진 upbit-spark-worker 컨테이너를 찾아 로그를 보고 다시 켜세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 2"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_workers_alive < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: spark-exec-urgent
         title: "[긴급] executor 부족"
@@ -394,9 +394,9 @@ groups:
         execErrState: Error
         for: 30m
         labels: {severity: urgent}
-        annotations: {summary: "executor {{ $values.A.Value }}개 (30분 넘게 계속)", value: "{{ $values.A.Value }}개 / 2개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
+        annotations: {summary: "executor {{ $values.A.Value }}개 (30분 넘게 계속)", value: "{{ $values.A.Value }}개 / 3개", impact: "처리가 늦어지고, 0개면 멈춥니다", action: "worker가 살아 있는지 먼저 보세요. worker가 돌아오면 executor는 저절로 다시 붙습니다"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 2"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_spark_executors < 3"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: wsl-mem-urgent
         title: "[긴급] WSL 메모리 부족"
