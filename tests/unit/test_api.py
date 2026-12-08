@@ -38,6 +38,8 @@ class FakeDb:
                     "spread_bps_60m_ago": None,
                 }
             ]
+        if "EXTRACT(EPOCH FROM now()" in sql:
+            return [] if "serve_prediction" in sql else [{"age": Decimal("12.34")}]
         if "max(minute_start) AS last_minute" in sql:
             return [{"last_minute": T, "last_synced_at": T}]
         return []
@@ -126,6 +128,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(params, ("KRW-BTC", "KRW-BTC", 60))
         self.assertEqual(self.c.get("/api/markets/KRW-NOPE/risk").status_code, 404)
         self.assertEqual(self.c.get("/api/markets/KRW-BTC/risk?minutes=0").status_code, 422)
+
+    def test_metrics_report_table_ages_and_skip_empty(self):
+        r = self.c.get("/metrics")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('upbit_serve_age_seconds{table="serve_candle_1m"} 12.3', r.text)
+        self.assertIn('table="serve_ticker_live"', r.text)
+        self.assertNotIn('table="serve_prediction"', r.text)  # 빈 표는 줄을 뺌
 
     def test_no_dsn_is_503(self):
         api.app.dependency_overrides.clear()

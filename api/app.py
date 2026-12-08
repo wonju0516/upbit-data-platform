@@ -15,6 +15,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi import Path as PathParam
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 MARKET = r"^KRW-[A-Z0-9]+$"
@@ -82,6 +83,27 @@ def health(db: DbDep) -> dict:
         " FROM serve_candle_1m"
     )
     return {"db": "ok", **clean(r)[0]}
+
+
+# 화면 표마다 가장 새 행의 나이(초). 노트북 Prometheus가 읽어 '화면 표 멈춤' 경보에 쓴다(14 T-028)
+SERVE_AGES = (
+    ("serve_candle_1m", "minute_start"),
+    ("serve_ticker_live", "event_at"),
+    ("serve_candle_1m_live", "minute_start"),
+    ("serve_prediction", "minute_start"),
+)
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def metrics(db: DbDep) -> str:
+    """Prometheus 형식. 표가 비어 있으면 그 줄을 빼서 값 없음으로 보이게 한다."""
+    lines = ["# TYPE upbit_serve_age_seconds gauge"]
+    for table, col in SERVE_AGES:
+        r = db.rows(f"SELECT EXTRACT(EPOCH FROM now() - max({col})) AS age FROM {table}")
+        age = r[0].get("age") if r else None
+        if age is not None:
+            lines.append(f'upbit_serve_age_seconds{{table="{table}"}} {float(age):.1f}')
+    return "\n".join(lines) + "\n"
 
 
 @app.get("/api/markets")
