@@ -120,3 +120,12 @@ def check_grid(grid) -> None:
         bad = set(p) - SEARCH_KEYS
         if bad:
             raise ValueError(f"{i}번에 허용하지 않는 인자 {sorted(bad)}")
+
+
+def dataset_table(feature_version: str) -> str:
+    """학습셋 Delta 표 이름. 피처 버전마다 칸이 달라 표를 나눈다(데이터 사전과 맞추려고, 12)."""
+    if feature_version == "v1":
+        return "train_dataset"
+    if feature_version not in ("v2",):
+        raise ValueError(f"모르는 피처 버전 {feature_version}")
+    return f"train_dataset_{feature_version}"

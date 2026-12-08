@@ -197,7 +197,7 @@ def main() -> int:
     ]  # fmt: skip
     df = spark.createDataFrame(data, schema).cache()
     df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(
-        f"{a.lake}/delta/ai_ready/train_dataset"
+        f"{a.lake}/delta/ai_ready/{plan.dataset_table(a.feature_version)}"
     )
     out = os.path.join(a.out, version)
     df.coalesce(1).write.mode("overwrite").parquet(f"file://{out}/parquet")

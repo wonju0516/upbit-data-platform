@@ -267,11 +267,69 @@ ai_ready	label_vol_5m	초안	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_
 ai_ready	label_vol_5m	초안	3	future_range	DOUBLE	Y	-	(max(high)-min(low))/close,_다음_5분	A-006	다음 5분 변동 폭
 ai_ready	label_vol_5m	초안	4	label	INT	Y	-	future_range>=threshold	A-006	1 급변동 / 0 / null 판정 불가
 ai_ready	label_vol_5m	초안	5	threshold_version	STRING	N	-	학습셋_버전	A-006	임계값을 정한 학습셋
-ai_ready	train_dataset	초안	1	market	STRING	N	K	feat_market_1m	A-001	마켓
-ai_ready	train_dataset	초안	2	minute_start	TIMESTAMP	N	K	feat_market_1m	A-001	기준 분
-ai_ready	train_dataset	초안	3	split	STRING	N	-	시간순	A-007	train / val / test
-ai_ready	train_dataset	초안	4	label	INT	N	-	label_vol_5m.label	A-006	정답
-ai_ready	train_dataset	초안	5	dataset_version	STRING	N	-	manifest	A-005	학습셋 버전
+ai_ready	train_dataset	구현	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
+ai_ready	train_dataset	구현	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분
+ai_ready	train_dataset	구현	3	split	STRING	N	-	시간순	A-007	train / val / test
+ai_ready	train_dataset	구현	4	label	INT	N	-	future_range>=threshold	A-006	정답 1 급변동 / 0
+ai_ready	train_dataset	구현	5	future_range	DOUBLE	N	-	(max(high)-min(low))/close,_다음_5분	A-006	다음 5분 변동 폭(라벨 근거, 학습 입력 아님)
+ai_ready	train_dataset	구현	6	dataset_version	STRING	N	-	manifest	A-005	학습셋 버전
+ai_ready	train_dataset	구현	7	notional_1m	DOUBLE	Y	-	fact_candle_1m.notional	A-005	그 분 거래대금(피처 아님, walk-forward 마켓 고르기용 메타)
+ai_ready	train_dataset	구현	8	ret_1m	DOUBLE	Y	-	features/v1	A-002	1분 수익률
+ai_ready	train_dataset	구현	9	ret_5m	DOUBLE	Y	-	features/v1	A-002	5분 수익률
+ai_ready	train_dataset	구현	10	ret_15m	DOUBLE	Y	-	features/v1	A-002	15분 수익률
+ai_ready	train_dataset	구현	11	rv_15m	DOUBLE	Y	-	features/v1	A-002	15분 실현 변동성
+ai_ready	train_dataset	구현	12	range_1m	DOUBLE	Y	-	features/v1	A-002	1분 고저 폭/종가
+ai_ready	train_dataset	구현	13	vol_ratio_60	DOUBLE	Y	-	features/v1	A-002	1분 거래량/60분 평균
+ai_ready	train_dataset	구현	14	trade_count_ratio_60	DOUBLE	Y	-	features/v1	A-002	1분 체결 수/60분 평균
+ai_ready	train_dataset	구현	15	buy_ratio_1m	DOUBLE	Y	-	features/v1	A-002	1분 매수 비율
+ai_ready	train_dataset	구현	16	buy_ratio_5m	DOUBLE	Y	-	features/v1	A-002	5분 매수 비율
+ai_ready	train_dataset	구현	17	active_minutes_60	DOUBLE	Y	-	features/v1	A-002	60분 중 체결 있던 분 수
+ai_ready	train_dataset	구현	18	spread_bps_avg	DOUBLE	Y	-	features/v1	A-002	1분 평균 스프레드(bps)
+ai_ready	train_dataset	구현	19	imbalance_close	DOUBLE	Y	-	features/v1	A-002	분 끝 호가 불균형
+ai_ready	train_dataset	구현	20	ob_missing	DOUBLE	Y	-	features/v1	A-002	호가 없음 표시(1/0)
+ai_ready	train_dataset	구현	21	hour_kst	DOUBLE	Y	-	features/v1	A-002	한국 시각의 시
+ai_ready	train_dataset	구현	22	is_weekend	DOUBLE	Y	-	features/v1	A-002	주말 표시(1/0)
+ai_ready	train_dataset	구현	23	btc_ret_1m	DOUBLE	Y	-	features/v1	A-002	BTC 1분 수익률
+ai_ready	train_dataset	구현	24	btc_rv_15m	DOUBLE	Y	-	features/v1	A-002	BTC 15분 실현 변동성
+ai_ready	train_dataset	구현	25	mkt_rv_15m	DOUBLE	Y	-	features/v1	A-002	시장 15분 변동성 중앙값
+ai_ready	train_dataset	구현	26	corr_btc_60	DOUBLE	Y	-	features/v1	A-002	60분 BTC 수익률 상관
+ai_ready	train_dataset_v2	구현	1	market	STRING	N	K	fact_candle_1m.market	A-001	마켓
+ai_ready	train_dataset_v2	구현	2	minute_start	TIMESTAMP	N	K	fact_candle_1m.minute_start	A-001	기준 분
+ai_ready	train_dataset_v2	구현	3	split	STRING	N	-	시간순	A-007	train / val / test
+ai_ready	train_dataset_v2	구현	4	label	INT	N	-	future_range>=threshold	A-006	정답 1 급변동 / 0
+ai_ready	train_dataset_v2	구현	5	future_range	DOUBLE	N	-	(max(high)-min(low))/close,_다음_5분	A-006	다음 5분 변동 폭(라벨 근거, 학습 입력 아님)
+ai_ready	train_dataset_v2	구현	6	dataset_version	STRING	N	-	manifest	A-005	학습셋 버전
+ai_ready	train_dataset_v2	구현	7	notional_1m	DOUBLE	Y	-	fact_candle_1m.notional	A-005	그 분 거래대금(피처 아님, walk-forward 마켓 고르기용 메타)
+ai_ready	train_dataset_v2	구현	8	ret_1m	DOUBLE	Y	-	features/v1	A-002	1분 수익률
+ai_ready	train_dataset_v2	구현	9	ret_5m	DOUBLE	Y	-	features/v1	A-002	5분 수익률
+ai_ready	train_dataset_v2	구현	10	ret_15m	DOUBLE	Y	-	features/v1	A-002	15분 수익률
+ai_ready	train_dataset_v2	구현	11	rv_15m	DOUBLE	Y	-	features/v1	A-002	15분 실현 변동성
+ai_ready	train_dataset_v2	구현	12	range_1m	DOUBLE	Y	-	features/v1	A-002	1분 고저 폭/종가
+ai_ready	train_dataset_v2	구현	13	vol_ratio_60	DOUBLE	Y	-	features/v1	A-002	1분 거래량/60분 평균
+ai_ready	train_dataset_v2	구현	14	trade_count_ratio_60	DOUBLE	Y	-	features/v1	A-002	1분 체결 수/60분 평균
+ai_ready	train_dataset_v2	구현	15	buy_ratio_1m	DOUBLE	Y	-	features/v1	A-002	1분 매수 비율
+ai_ready	train_dataset_v2	구현	16	buy_ratio_5m	DOUBLE	Y	-	features/v1	A-002	5분 매수 비율
+ai_ready	train_dataset_v2	구현	17	active_minutes_60	DOUBLE	Y	-	features/v1	A-002	60분 중 체결 있던 분 수
+ai_ready	train_dataset_v2	구현	18	spread_bps_avg	DOUBLE	Y	-	features/v1	A-002	1분 평균 스프레드(bps)
+ai_ready	train_dataset_v2	구현	19	imbalance_close	DOUBLE	Y	-	features/v1	A-002	분 끝 호가 불균형
+ai_ready	train_dataset_v2	구현	20	ob_missing	DOUBLE	Y	-	features/v1	A-002	호가 없음 표시(1/0)
+ai_ready	train_dataset_v2	구현	21	hour_kst	DOUBLE	Y	-	features/v1	A-002	한국 시각의 시
+ai_ready	train_dataset_v2	구현	22	is_weekend	DOUBLE	Y	-	features/v1	A-002	주말 표시(1/0)
+ai_ready	train_dataset_v2	구현	23	btc_ret_1m	DOUBLE	Y	-	features/v1	A-002	BTC 1분 수익률
+ai_ready	train_dataset_v2	구현	24	btc_rv_15m	DOUBLE	Y	-	features/v1	A-002	BTC 15분 실현 변동성
+ai_ready	train_dataset_v2	구현	25	mkt_rv_15m	DOUBLE	Y	-	features/v1	A-002	시장 15분 변동성 중앙값
+ai_ready	train_dataset_v2	구현	26	corr_btc_60	DOUBLE	Y	-	features/v1	A-002	60분 BTC 수익률 상관
+ai_ready	train_dataset_v2	구현	27	rv_5m	DOUBLE	Y	-	features/v2	A-002	5분 실현 변동성
+ai_ready	train_dataset_v2	구현	28	rv_60m	DOUBLE	Y	-	features/v2	A-002	60분 실현 변동성
+ai_ready	train_dataset_v2	구현	29	rv_ratio_5_60	DOUBLE	Y	-	features/v2	A-002	5분/60분 변동성 비
+ai_ready	train_dataset_v2	구현	30	range_5m	DOUBLE	Y	-	features/v2	A-002	5분 고저 폭/종가
+ai_ready	train_dataset_v2	구현	31	range_15m	DOUBLE	Y	-	features/v2	A-002	15분 고저 폭/종가
+ai_ready	train_dataset_v2	구현	32	vol_ratio_5_60	DOUBLE	Y	-	features/v2	A-002	5분 거래량/60분 평균
+ai_ready	train_dataset_v2	구현	33	notional_log_60	DOUBLE	Y	-	features/v2	A-002	60분 거래대금 로그
+ai_ready	train_dataset_v2	구현	34	spread_bps_max	DOUBLE	Y	-	features/v2	A-002	1분 최대 스프레드(bps)
+ai_ready	train_dataset_v2	구현	35	imbalance_avg	DOUBLE	Y	-	features/v2	A-002	1분 평균 호가 불균형
+ai_ready	train_dataset_v2	구현	36	depth_imbalance_l1_5	DOUBLE	Y	-	features/v2	A-002	1~5호가 잔량 불균형
+ai_ready	train_dataset_v2	구현	37	depth_notional_log	DOUBLE	Y	-	features/v2	A-002	1~5호가 잔량 금액 로그
 ai_ready	recon_row_count_ml	초안	1	step	STRING	N	K	(단계_이름)	A-008	어느 단계의 개수인가
 ai_ready	recon_row_count_ml	초안	2	table_name	STRING	N	K	(표_이름)	A-008	대상 표
 ai_ready	recon_row_count_ml	초안	3	bucket	STRING	N	K	(구분)	A-008	들어온 것 / 남은 것 / 빠진 사유

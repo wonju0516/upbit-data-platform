@@ -20,5 +20,6 @@ gold	dim_time_minute	규칙	하루 중 분(KST)
 gold	recon_row_count	규칙	대사 요청 날짜 × 단계 × 표 × 구분
 ai_ready	feat_market_1m	초안	마켓 × 1분
 ai_ready	label_vol_5m	초안	마켓 × 1분
-ai_ready	train_dataset	초안	마켓 × 1분
+ai_ready	train_dataset	구현	마켓 × 1분 (피처 v1)
+ai_ready	train_dataset_v2	구현	마켓 × 1분 (피처 v2)
 ai_ready	recon_row_count_ml	초안	단계 × 표 × 구분
