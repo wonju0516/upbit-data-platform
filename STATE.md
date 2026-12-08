@@ -173,6 +173,7 @@
 
 ## 최근 변경
 
+- 2026-12-08 · Claude · 17:50 연결 끊김 원인: 재현 시험 3가지(노트북 컨테이너 종료, PC→Mac 69MB, Mac→노트북 69MB) 모두 재현 안 됨 → 모름(R20261208-105315-5b7a51), 대신 끊겨도 약 2.5분 안에 스스로 회복. 화면 API에 표 나이 `/metrics` 추가(acbee34). 노트북 Prometheus가 읽을 `127.0.0.1:8081` 포트와 "화면 표 멈춤" 경보는 노트북 포트를 Tailscale 주소에만 여는 기준(test_serve_deploy)을 바꿔야 해서 **사용자 확인 대기**(변경은 data/probes/serve_alert_hold.patch, git 밖). 저장 앱 executor 코어 1→2(총 6, 사용자 "늘리는 방향")
 - 2026-12-08 · Claude · Kafka 개선: 시험 토픽 5개 min.insync.replicas 2→1(복제 1과 맞춤), serve-live·serve-live-1m이 읽은 위치를 커밋해 그룹 밀림이 보임(파티션별 lag 8~114건). **잘못한 것**: 린트에 걸려 커밋이 안 된 코드로 이미지를 먼저 만들어 배포함(바로 커밋 뒤 다시 배포) — 커밋 성공을 확인한 뒤 배포한다
 - 2026-12-08 · Claude · 노드 묶기 운영 적용(사용자 확정): node 3개 = DataNode + worker, worker 3·저장 앱 executor 3, 복제 부족 0 · 09 M105. 점검 중 화면 확정 캔들·현재가가 17:50부터 1시간 30분 멈춘 것을 발견 — 끊긴 옛 DB 연결이 잠금을 쥐어 다시 뜬 복사가 기다림, 옛 연결 끊고 67분 다시 채움, keepalive·lock_timeout으로 막음 · 14 T-028, notes/08. 경보가 없었음
 - 2026-12-08 · Claude · PR-AUC 재측정(회차별 마켓 선택): LightGBM v1 0.593 → v2 0.625(양성 0.218), 고치기 전과 거의 같음 · 09 M103, notes/07. 12-07 배치 최종: 대사·VACUUM 성공, contract FAIL 1(학습셋 칸이 데이터 사전에 없음, C-052) → 사전 고치고 v2 학습셋은 `train_dataset_v2`로. WSL docker로 바꾼 뒤 학습셋 Parquet이 Windows 폴더에 안 써지던 것 고침(d93b867)
