@@ -13,6 +13,9 @@ scrape_configs:
   # 노트북의 PC 밖 업비트 감시기 (docker/monitor/upbit-watcher.service, 09 M54)
   - job_name: watcher
     static_configs: [{targets: ["127.0.0.1:9103"]}]
+  # 노트북 화면 API의 표 나이 (api/app.py /metrics, 14 T-028)
+  - job_name: serve
+    static_configs: [{targets: ["127.0.0.1:8081"]}]
   - job_name: prometheus
     static_configs: [{targets: ["127.0.0.1:9090"]}]
   - job_name: grafana

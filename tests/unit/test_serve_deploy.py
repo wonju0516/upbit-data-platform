@@ -17,10 +17,15 @@ def ports(text: str) -> list[str]:
 
 class ServeDeployTest(unittest.TestCase):
     def test_ports_bind_only_to_tailscale_address(self):
+        """Tailscale 주소(tailnet만) 또는 127.0.0.1(노트북 안 Prometheus만, 14 T-028)에만 연다."""
         found = ports(LAPTOP)
-        self.assertEqual(len(found), 2)
+        self.assertEqual(len(found), 3)
         for p in found:
-            self.assertRegex(p.strip(), r'^"\$\{SERVE_BIND_IP[^}]*\}:\d+:\d+"$')
+            self.assertRegex(p.strip(), r'^"(\$\{SERVE_BIND_IP[^}]*\}|127\.0\.0\.1):\d+:\d+"$')
+
+    def test_all_interfaces_still_rejected(self):
+        for bad in ('"8081:8000"', '"0.0.0.0:8081:8000"', '"192.168.0.5:8081:8000"'):
+            self.assertNotRegex(bad, r'^"(\$\{SERVE_BIND_IP[^}]*\}|127\.0\.0\.1):\d+:\d+"$')
 
     def test_detects_open_port(self):
         self.assertEqual(ports('ports: ["5433:5432"]'), ['"5433:5432"'])

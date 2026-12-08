@@ -230,6 +230,9 @@ class NamesTest(unittest.TestCase):
     def test_dashboard_and_alerts_use_existing_metrics(self):
         code = (ROOT / "docker/monitor/exporter.py").read_text(encoding="utf-8")
         made = set(re.findall(r'"(upbit_[a-z0-9_]+)"', code))
+        # 노트북 화면 API가 내보내는 이름 (api/app.py /metrics)
+        made |= {"upbit_serve_age_seconds"}
+        self.assertIn("upbit_serve_age_seconds", (ROOT / "api/app.py").read_text(encoding="utf-8"))
         # PC 밖 감시기가 내보내는 이름 (docker/monitor/watcher.py)
         made |= set(
             re.findall(
@@ -259,8 +262,8 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (36, 12)
-        )  # 12-06 HDFS 여유·대사 멈춤 일반 경보 2개
+            (len(rules), len(urgent)), (37, 12)
+        )  # 12-06 HDFS 여유·대사 멈춤 일반 경보 2개, 12-08 화면 표 멈춤(T-028)
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 

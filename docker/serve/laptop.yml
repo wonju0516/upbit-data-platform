@@ -36,7 +36,8 @@ services:
       serve-postgres: {condition: service_healthy}
     environment:
       UPBIT_SERVE_DSN: postgresql://serve:${SERVE_PG_PASSWORD}@serve-postgres:5432/upbit_serve
-    ports: ["${SERVE_BIND_IP}:8080:8000"]
+    # 127.0.0.1:8081은 노트북 Prometheus가 /metrics를 읽는 길(화면 표 멈춤 경보, 14 T-028)
+    ports: ["${SERVE_BIND_IP}:8080:8000", "127.0.0.1:8081:8000"]
     # PC 시험에서 uvicorn 67MB(M63)
     mem_limit: 256m
     logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
