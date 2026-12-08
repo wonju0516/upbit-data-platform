@@ -15,6 +15,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi import Path as PathParam
+from fastapi.staticfiles import StaticFiles
 
 MARKET = r"^KRW-[A-Z0-9]+$"
 MAX_MINUTES = 1440
@@ -184,7 +185,16 @@ def recon_daily(db: DbDep, days: Annotated[int, Query(ge=1, le=MAX_DAYS)] = 14) 
     )
 
 
-if DIST.is_dir():
-    from fastapi.staticfiles import StaticFiles
+class WebFiles(StaticFiles):
+    """화면 파일. index.html 등은 매번 서버에 확인(no-cache)해서 배포 직후 옛 화면이 남지 않게 하고,
+    이름에 해시가 든 assets/는 오래 둔다(내용이 바뀌면 이름이 바뀜)."""
 
-    app.mount("/", StaticFiles(directory=DIST, html=True), name="web")
+    async def get_response(self, path: str, scope):
+        r = await super().get_response(path, scope)
+        assets = path.replace("\\", "/").startswith("assets/")
+        r.headers["Cache-Control"] = "public, max-age=31536000, immutable" if assets else "no-cache"
+        return r
+
+
+if DIST.is_dir():
+    app.mount("/", WebFiles(directory=DIST, html=True), name="web")

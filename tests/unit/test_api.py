@@ -155,3 +155,21 @@ class ApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebFilesTest(unittest.TestCase):
+    def test_index_is_revalidated_and_assets_are_long_lived(self):
+        import tempfile
+
+        from fastapi import FastAPI
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "assets").mkdir()
+            (Path(d) / "index.html").write_text("<html></html>", encoding="utf-8")
+            (Path(d) / "assets" / "index-abc.js").write_text("x", encoding="utf-8")
+            web = FastAPI()
+            web.mount("/", api.WebFiles(directory=d, html=True), name="web")
+            c = TestClient(web)
+            self.assertEqual(c.get("/").headers["cache-control"], "no-cache")
+            self.assertIn("immutable", c.get("/assets/index-abc.js").headers["cache-control"])
+            self.assertEqual(c.get("/nope.js").status_code, 404)
