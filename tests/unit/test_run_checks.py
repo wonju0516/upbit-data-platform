@@ -24,7 +24,8 @@ rc.LOCK = Path(tempfile.mkdtemp()) / "run_checks.lock"
 class RunChecksTest(unittest.TestCase):
     def test_command_is_argument_list_without_shell_quotes(self):
         a = SimpleNamespace(date="2026-12-01", partial=False)
-        cmd = rc.docker_cmd("C:\\repo", rc.job_args("silver", a))
+        # 어느 docker를 쓸지는 PC 환경(WSL 연동 여부)에 달려 있어 시험에서는 정해서 넘긴다
+        cmd = rc.docker_cmd("C:\\repo", rc.job_args("silver", a), docker="docker.exe")
         self.assertEqual(cmd[:2], ["docker.exe", "run"])
         self.assertIn("C:\\repo\\pipelines:/app/pipelines:ro", cmd)
         self.assertEqual(cmd[-1], "--date=2026-12-01")
@@ -466,6 +467,31 @@ class HangTest(unittest.TestCase):
             )
         self.assertEqual((code, alive), (137, False))
         self.assertIn("출력 없음", out.getvalue())
+
+
+class NativeDockerTest(unittest.TestCase):
+    def test_paths_for_wsl_docker_and_windows_docker(self):
+        lin = rc.docker_cmd("/mnt/c/repo", ["/app/pipelines/x.py"], docker="/usr/bin/docker")
+        self.assertEqual(lin[0], "/usr/bin/docker")
+        self.assertIn("/mnt/c/repo/docker/hadoop:/opt/hadoop-conf:ro", lin)
+        self.assertIn("/mnt/c/repo/data/recon:/recon:rw", lin)
+        win = rc.docker_cmd("C:\\repo", ["/app/pipelines/x.py"], docker="docker.exe")
+        self.assertIn("C:\\repo\\docker\\hadoop:/opt/hadoop-conf:ro", win)
+        self.assertIn("C:\\repo\\data\\ml:/ml-out:rw", win)
+
+    def test_remove_orphan_ignores_failures(self):
+        calls = []
+        rc.remove_orphan(run=lambda *a, **k: calls.append(a[0]))
+        self.assertEqual(calls[0][1:], ["rm", "-f", rc.NAME])
+
+        def boom(*a, **k):
+            raise rc.subprocess.TimeoutExpired("docker", 60)
+
+        rc.remove_orphan(run=boom)  # 예외를 올리지 않음
+
+    def test_infra_codes(self):
+        self.assertIn(125, rc.INFRA_RC)
+        self.assertNotEqual(rc.INFRA, rc.FAILED)
 
 
 if __name__ == "__main__":

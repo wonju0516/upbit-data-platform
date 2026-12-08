@@ -15,9 +15,10 @@ import argparse
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-DOCKER = "docker.exe"
+DOCKER = "/usr/bin/docker" if Path("/usr/bin/docker").exists() else "docker.exe"  # T-026
 COMMIT_QUERY = "(Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory).PercentCommittedBytesInUse"
 OK, LIMIT, UNREADABLE = 0, 2, 3
 
@@ -62,7 +63,12 @@ def judge(value: tuple[int, int] | None, misses: int, max_commit: int, min_avail
 def stop_containers(names: list[str]) -> bool:
     if not names:
         return True
-    r = subprocess.run([DOCKER, "stop", "-t", "10", *names], stdin=subprocess.DEVNULL)
+    try:
+        r = subprocess.run(
+            [DOCKER, "stop", "-t", "10", *names], stdin=subprocess.DEVNULL, timeout=60
+        )
+    except subprocess.TimeoutExpired:  # 연결이 끊겨 걸려도 감시는 멈췄다고 알린다
+        return False
     return r.returncode == 0
 
 

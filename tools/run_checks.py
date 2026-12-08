@@ -36,7 +36,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mem_guard  # noqa: E402
 import work_mark  # noqa: E402
 
-DOCKER = "docker.exe"
+NATIVE_DOCKER = (
+    "/usr/bin/docker"  # Docker Desktop WSL 연동을 켜면 생김(Windows-WSL 연결을 안 거침, T-026)
+)
+DOCKER = NATIVE_DOCKER if Path(NATIVE_DOCKER).exists() else "docker.exe"
 NAME = "upbit-dc"
 LAKE = "hdfs://upbit/lake"
 SPARK = [
@@ -46,7 +49,9 @@ SPARK = [
     "--conf=spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog",
     "--conf=spark.sql.session.timeZone=Asia/Seoul",
 ]
-OK, FAILED, LIMIT, GUARD_DIED, BUSY = 0, 1, 2, 3, 4
+OK, FAILED, LIMIT, GUARD_DIED, BUSY, INFRA = 0, 1, 2, 3, 4, 5
+# docker run 자체가 못 돈 것(125: 이름 충돌·데몬 연결 실패), 신호로 죽은 것(<0)은 인프라 실패로 본다
+INFRA_RC = (125,)
 DAILY_RETAIN_HOURS = 24  # 스트림 MERGE·배치가 읽는 버전보다 충분히 김. 장기 보관은 S3 백업(예정)
 # 도는 Gold 스트림과 같은 표에 MERGE해 지면 다시 해도 같은 결과(실패한 시도는 커밋 안 됨).
 # 12-06 실측: 12-05 다시 만들기 첫 시도가 ConcurrentAppendException, 두 번째 성공(T-018)
@@ -60,6 +65,18 @@ IDLE_TIMEOUT = 900  # 이만큼 출력이 없으면 걸린 것으로 보고 멈�
 
 def lost_to_stream(lines: list[str]) -> bool:
     return any("ConcurrentAppendException" in x or "DELTA_CONCURRENT" in x for x in lines)
+
+
+def remove_orphan(run=None) -> None:
+    """앞 실행이 연결 끊김으로 못 지운 배치 컨테이너를 지운다(12-08 이름 충돌 125, T-026).
+
+    공용 잠금 안에서만 부르므로 같은 이름의 컨테이너는 이 실행의 것이 아니다. 실패해도 넘어간다.
+    """
+    run = run or subprocess.run  # 시험에서 바꾼 subprocess.run을 쓰게 늦게 고름
+    try:
+        run([DOCKER, "rm", "-f", NAME], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def run_with_retry(job: str, cmd: list[str], log, guard, run=None, sleep=time.sleep):
@@ -232,9 +249,15 @@ def job_args(job: str, a) -> list[str]:
     raise ValueError(f"모르는 검사: {job}")
 
 
-def docker_cmd(win_root: str, job: list[str]) -> list[str]:
+def docker_cmd(win_root: str, job: list[str], docker: str | None = None) -> list[str]:
+    """win_root가 /로 시작하면 WSL 안 docker용 경로, 아니면 docker.exe용 Windows 경로로 묶는다."""
+    sep = "/" if win_root.startswith("/") else "\\"
+
+    def host(sub: str) -> str:
+        return win_root + sep + sub.replace("/", sep)
+
     def vol(sub: str, dst: str) -> str:
-        return f"{win_root}\\{sub}:{dst}:ro"
+        return f"{host(sub)}:{dst}:ro"
 
     # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
     writers = ("recon_row_count", "compact", "gold_stream", "/ml/")
@@ -246,13 +269,14 @@ def docker_cmd(win_root: str, job: list[str]) -> list[str]:
     if "--action=recompress" in job:  # snappy 560MB 파일 둘을 함께 읽으면 힙 부족(12-06 실측)
         spark = ["--master=local[1]" if x == "--master=local[2]" else x for x in spark]
     return [
-        DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default", "--memory", memory,
+        docker or DOCKER, "run", "--rm", "--name", NAME, "--network", "docker_default",
+        "--memory", memory,
         "-e", "HADOOP_CONF_DIR=/opt/hadoop-conf", "-e", "MALLOC_ARENA_MAX=2", "-u", user,
-        "-v", vol("docker\\hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
+        "-v", vol("docker/hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
         "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
         "-v", vol("features", "/app/features"), "-v", vol("ml", "/app/ml"),
-        "-v", f"{win_root}\\data\\recon:/recon:rw",
-        "-v", f"{win_root}\\data\\ml:/ml-out:rw",
+        "-v", f"{host('data/recon')}:/recon:rw",
+        "-v", f"{host('data/ml')}:/ml-out:rw",
         "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *spark, *job,
     ]  # fmt: skip
 
@@ -409,9 +433,13 @@ def main_locked(argv: list[str] | None = None) -> int:
     guard_path = Path(f"{out}.guard.tsv")
     # 과거 기록을 지우지 않고 이번 실행에서 추가한 표본만 최대값에 반영한다.
     guard_start = guard_path.stat().st_size if guard_path.exists() else 0
-    win_root = subprocess.run(
-        ["wslpath", "-w", str(Path.cwd())], capture_output=True, text=True, check=True
-    ).stdout.strip()
+    win_root = (
+        str(Path.cwd())
+        if DOCKER == NATIVE_DOCKER
+        else subprocess.run(
+            ["wslpath", "-w", str(Path.cwd())], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    )
     work_mark.start(work_mark.DEFAULT, f"실행기: 검사 {' '.join(a.jobs)} ({a.date})")
     guard = None
     result = {"date": a.date, "jobs": {}, "start": time.strftime("%F %T")}
@@ -433,6 +461,7 @@ def main_locked(argv: list[str] | None = None) -> int:
                 log.write(f"### {job} {time.strftime('%T')}\n")
                 print(f"### {job} 시작 {time.strftime('%T')}", flush=True)
                 t0 = time.time()
+                remove_orphan()
                 cmd = docker_cmd(win_root, job_args(job, a))
                 rc, lines, alive, tries = run_with_retry(job, cmd, log, guard)
                 r = {
@@ -446,6 +475,9 @@ def main_locked(argv: list[str] | None = None) -> int:
                 print(f"### {job} rc={rc} {r}", flush=True)
                 if not alive:
                     code = GUARD_DIED
+                    break
+                if rc in INFRA_RC or rc < 0:
+                    code = INFRA
                     break
                 if rc != 0 or r["FAIL"] or r["errors"]:
                     code = FAILED
