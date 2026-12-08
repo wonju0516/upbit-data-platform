@@ -83,3 +83,40 @@ def label_quantile(label_rule: str) -> float:
     if not m:
         raise ValueError(f"label_rule에서 백분위를 찾지 못함: {label_rule}")
     return int(m.group(1)) / 100
+
+
+# 원화 환율로만 움직이는 스테이블코인. 급변동의 뜻이 달라 학습·시험에서 뺄 수 있게 둠(09 M86).
+STABLECOINS = ("KRW-USDT", "KRW-USDS", "KRW-USDC", "KRW-USDG", "KRW-EURC")
+
+# 하이퍼파라미터 탐색 한 묶음(RULES 6절 5: 20개 이하, 이유는 원장 note). 0번이 지금 기본값.
+# 나무 크기(num_leaves)·학습률과 횟수·잎 최소 행·열 표본·규제를 하나씩 또는 둘씩 바꿈.
+SEARCH_GRID = (
+    {},
+    {"n_estimators": 200},
+    {"n_estimators": 400},
+    {"n_estimators": 200, "num_leaves": 15},
+    {"n_estimators": 200, "num_leaves": 63},
+    {"learning_rate": 0.1},
+    {"n_estimators": 200, "learning_rate": 0.1},
+    {"n_estimators": 200, "learning_rate": 0.1, "num_leaves": 15, "min_child_samples": 200},
+    {"n_estimators": 300, "learning_rate": 0.05, "num_leaves": 63, "min_child_samples": 200},
+    {"n_estimators": 200, "min_child_samples": 300},
+    {"n_estimators": 200, "min_child_samples": 30},
+    {"n_estimators": 300, "learning_rate": 0.05, "num_leaves": 7},
+    {"n_estimators": 400, "colsample_bytree": 0.5},
+    {"n_estimators": 200, "reg_lambda": 5.0},
+    {"n_estimators": 200, "num_leaves": 127, "min_child_samples": 500},
+    {"n_estimators": 600, "learning_rate": 0.02},
+)
+SEARCH_KEYS = {"n_estimators", "learning_rate", "num_leaves", "min_child_samples",
+               "colsample_bytree", "reg_lambda"}  # fmt: skip
+
+
+def check_grid(grid) -> None:
+    """탐색 묶음이 예산(20개)과 허용 인자 안인지. 어기면 ValueError."""
+    if not 1 <= len(grid) <= 20:
+        raise ValueError(f"탐색은 한 묶음 1~20개(지금 {len(grid)})")
+    for i, p in enumerate(grid):
+        bad = set(p) - SEARCH_KEYS
+        if bad:
+            raise ValueError(f"{i}번에 허용하지 않는 인자 {sorted(bad)}")

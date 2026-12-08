@@ -69,5 +69,23 @@ class WalkForwardTest(unittest.TestCase):
             plan.label_quantile("top 20%")
 
 
+class SearchGridTest(unittest.TestCase):
+    def test_grid_within_budget(self):
+        plan.check_grid(plan.SEARCH_GRID)
+        self.assertEqual(plan.SEARCH_GRID[0], {})  # 0번은 기본값(비교 기준)
+
+    def test_grid_rejects_over_budget_and_unknown_keys(self):
+        with self.assertRaises(ValueError):
+            plan.check_grid([{}] * 21)
+        with self.assertRaises(ValueError):
+            plan.check_grid([])
+        with self.assertRaises(ValueError):
+            plan.check_grid([{"max_depth": 3}])
+
+    def test_stablecoins_are_krw_markets(self):
+        self.assertTrue(all(m.startswith("KRW-") for m in plan.STABLECOINS))
+        self.assertNotIn("KRW-BTC", plan.STABLECOINS)
+
+
 if __name__ == "__main__":
     unittest.main()

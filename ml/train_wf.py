@@ -40,12 +40,14 @@ def score(y, s, prob):
     return r
 
 
-def gbm(rounds, threads):
-    return lgb.LGBMClassifier(
+def gbm(rounds, threads, **over):
+    kw = dict(
         n_estimators=rounds, learning_rate=0.03, num_leaves=31, min_child_samples=100,
         subsample=0.8, subsample_freq=1, colsample_bytree=0.8, n_jobs=threads,
         random_state=7, verbose=-1,
     )  # fmt: skip
+    kw.update(over)
+    return lgb.LGBMClassifier(**kw)
 
 
 def main() -> int:
@@ -58,6 +60,10 @@ def main() -> int:
         "--final", action="store_true", help="정식 데이터 lockbox 날까지 시험(최종 한 번만)"
     )
     ap.add_argument("--tag", default="")
+    ap.add_argument(
+        "--drop-stable", action="store_true", help="스테이블코인을 뺌(plan.STABLECOINS)"
+    )
+    ap.add_argument("--search", action="store_true", help="F1로 plan.SEARCH_GRID 탐색")
     a = ap.parse_args()
     t_all = time.time()
     man = json.load(open(os.path.join(a.data, "manifest.json"), encoding="utf-8"))
@@ -71,6 +77,10 @@ def main() -> int:
     X = np.column_stack([np.array(tab.column(c).to_pylist(), dtype=float) for c in cols])
 
     keep = np.array([not plan.excluded(t) for t in ts])
+    if a.drop_stable:
+        keep &= ~np.isin(mk, plan.STABLECOINS)
+    if a.search:
+        plan.check_grid(plan.SEARCH_GRID)
     day = np.array([t.date() for t in ts])
     lockbox = plan.LOCKBOX_DAYS if man.get("period_kind") == "official" else 0
     folds = plan.walk_forward_folds(list(day[keep]), a.min_train_days, lockbox, a.final)
@@ -86,6 +96,8 @@ def main() -> int:
         ],
         "label_quantile": q,
         "rounds": a.rounds,
+        "drop_stable": a.drop_stable,
+        "search_grid": list(plan.SEARCH_GRID) if a.search else None,
         "folds": [],
     }
     for train_days, test_day in folds:
@@ -128,6 +140,15 @@ def main() -> int:
         M["B1_vol_ratio_60"] = score(y[te], X0[te, cols.index("vol_ratio_60")], False)
         M["R_range_1m"] = score(y[te], X0[te, cols.index("range_1m")], False)
         M["R_range_1m_norm"] = score(y[te], X1[te, len(cols) + SCALE.index("range_1m")], False)
+        if a.search:
+            for i, over in enumerate(plan.SEARCH_GRID):
+                t = time.time()
+                g = gbm(a.rounds, a.threads, **over)
+                g.fit(X1[tr], y[tr])
+                M[f"S{i:02d}"] = score(y[te], g.predict_proba(X1[te])[:, 1], True)
+                M[f"S{i:02d}"]["train_s"] = round(time.time() - t, 2)
+            out["folds"].append(res)
+            continue
         for name, XX, cat in (("F0", X0, None), ("F1", X1, None), ("F2", X2, [X2.shape[1] - 1])):
             t = time.time()
             g = gbm(a.rounds, a.threads)
