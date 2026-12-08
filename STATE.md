@@ -96,6 +96,7 @@
 ## 결정 기록
 
 | 날짜 | 결정 | 근거 |
+| 2026-12-08 | **확정(사용자 "다해")**: 노트북 포트는 Tailscale 주소 또는 127.0.0.1만(모든 주소는 시험이 막음). 재부팅 대비 작업 스케줄러 UpbitBootStart(지우기: `schtasks /Delete /TN UpbitBootStart /F`) | 09 M109 |
 | 2026-12-08 | **확정(사용자, 12-01에 말하고 12-08 다시 확인)**: DataNode마다 Spark worker를 같은 노드로 붙인다(node 3개 = DataNode + worker). 시험은 M40. 적용 시점·순서는 STATE 다음 할 일 | 13 C-053 |
 | 2026-12-08 | **제안**: 화면 급변동 확률 구간은 50% 이상 높음·25% 이상 주의·그 밑 낮음, 최근 10분 안의 예측만 보임. 바꿀 곳: `web/src/market.ts` riskLevel, `api/app.py` markets | 이 표 |
 | 2026-12-08 | **제안**: 운영 ML은 노트북에서 화면 DB로 학습·예측(PC Spark 학습셋 없이). 매일 02:40 UTC 재학습, 나을 때만 교체. 끄기: `docker compose -p upbit-serve ... stop ml-live ml-train` | 09 M98·M99 |
@@ -173,6 +174,7 @@
 
 ## 최근 변경
 
+- 2026-12-08 · Claude · 재부팅 뒤 Discord 알림 정리: 초록색 "해결"은 재부팅 동안 꺼졌던 worker·DataNode·표 정지 등이 돌아와 보낸 것이고, 실제 울리는 것은 원래 있던 "디스크 부족"(C: 여유 27%, vhdx가 공간을 안 돌려줌, T-023) 하나. worker·executor 부족 경보를 3대 기준으로(전에는 2대 미만일 때만), "화면 표 멈춤" 경보 추가·시험(울림·풀림 확인) · 09 M109. 노트북 포트 기준을 Tailscale 주소 또는 127.0.0.1로(사용자 확인). 재부팅 대비 UpbitBootStart 등록. 컨테이너 지도는 STRUCTURE.md. **잘못한 것**: 경보 첫 판이 정상일 때 울림 · 13 C-055
 - 2026-12-08 · Claude · 사용자 PC 재부팅: 페이지 파일 적용(커밋 한도 37.4→47.2GB, 88→79%). DataNode·worker 6개가 Ubuntu 경로 마운트 실패로 약 20분 꺼짐(T-029) → 다시 켜 복구, Spark는 master-2로 넘어감. 재발 방지 `tools/boot_start.py`(등록 대기). **잘못한 것**: 재부팅 전 확인 안 함, 원인을 처음 추측으로 말함 · 13 C-054
 - 2026-12-08 · Claude · 17:50 연결 끊김 원인: 재현 시험 3가지(노트북 컨테이너 종료, PC→Mac 69MB, Mac→노트북 69MB) 모두 재현 안 됨 → 모름(R20261208-105315-5b7a51), 대신 끊겨도 약 2.5분 안에 스스로 회복. 화면 API에 표 나이 `/metrics` 추가(acbee34). 노트북 Prometheus가 읽을 `127.0.0.1:8081` 포트와 "화면 표 멈춤" 경보는 노트북 포트를 Tailscale 주소에만 여는 기준(test_serve_deploy)을 바꿔야 해서 **사용자 확인 대기**(변경은 data/probes/serve_alert_hold.patch, git 밖). 저장 앱 executor 코어 1→2(총 6, 사용자 "늘리는 방향")
 - 2026-12-08 · Claude · Kafka 개선: 시험 토픽 5개 min.insync.replicas 2→1(복제 1과 맞춤), serve-live·serve-live-1m이 읽은 위치를 커밋해 그룹 밀림이 보임(파티션별 lag 8~114건). **잘못한 것**: 린트에 걸려 커밋이 안 된 코드로 이미지를 먼저 만들어 배포함(바로 커밋 뒤 다시 배포) — 커밋 성공을 확인한 뒤 배포한다
