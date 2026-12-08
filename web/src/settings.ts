@@ -4,6 +4,8 @@
 export const ACCENTS = ["#5b8cff", "#8b8bff", "#3ddbb0", "#f6b84e"] as const;
 export const ACCENT_NAMES = ["파랑", "보라", "민트", "주황"] as const;
 export const REFRESH = [10, 30, 60] as const;
+/** 마켓 목록(현재가)만 따로 자주 조회. DB에는 2초마다 들어오므로(09 M90) 같은 간격. 캔들·호가는 refreshSec */
+export const LIVE_PRICE_MS = 2000;
 
 export type Settings = {
   /** kr: 상승 붉은색·하락 푸른색(한국식), us: 반대 */

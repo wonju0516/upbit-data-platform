@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { changePct, direction, formatChange, formatKrwShort, sparkPath } from "./market";
 import { href, parseHash } from "./route";
-import { DEFAULTS, parseSettings, toggleFavorite, toneColors } from "./settings";
+import {
+  DEFAULTS,
+  LIVE_PRICE_MS,
+  parseSettings,
+  REFRESH,
+  toggleFavorite,
+  toneColors,
+} from "./settings";
 
 describe("changePct", () => {
   it("uses first and last real values", () => {
@@ -99,5 +106,12 @@ describe("parseHash", () => {
     expect(parseHash("#/market/KRW-BTC/../x")).toEqual({ page: "overview" });
     expect(parseHash("#/nope")).toEqual({ page: "overview" });
     expect(parseHash("#/markets?f=x&q=%20")).toEqual({ page: "markets" });
+  });
+});
+
+describe("현재가 조회 간격", () => {
+  it("DB 반영 간격(2초)과 같고 차트 조회 간격보다 짧다", () => {
+    expect(LIVE_PRICE_MS).toBe(2000);
+    expect(LIVE_PRICE_MS).toBeLessThan(Math.min(...REFRESH) * 1000);
   });
 });

@@ -5,7 +5,15 @@ import { MarketDetail } from "./MarketDetail";
 import { Markets } from "./Markets";
 import { Overview } from "./Overview";
 import { href, parseHash, type Route } from "./route";
-import { ACCENTS, KEY, parseSettings, type Settings, toggleFavorite, toneColors } from "./settings";
+import {
+  ACCENTS,
+  KEY,
+  LIVE_PRICE_MS,
+  parseSettings,
+  toggleFavorite,
+  toneColors,
+  type Settings,
+} from "./settings";
 import { SettingsPage } from "./SettingsPage";
 import { Icon } from "./ui";
 import { useNow, usePoll } from "./usePoll";
@@ -35,7 +43,7 @@ export default function App() {
   const route = parseHash(hash);
   const [settings, setSettings] = useState(() => parseSettings(localStorage.getItem(KEY)));
   const [collapsed, setCollapsed] = useState(false);
-  const markets = usePoll(api.markets, "markets", settings.refreshSec * 1000);
+  const markets = usePoll(api.markets, "markets", LIVE_PRICE_MS);
   const now = useNow(10000);
   const search = useRef<HTMLInputElement>(null);
 
