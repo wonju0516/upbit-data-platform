@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ingest"))
@@ -429,6 +430,57 @@ class ReplayKeepsFileUntilAckedTest(unittest.TestCase):
             sink.stop.wait.side_effect = [False, True]
             sink._replay()
             self.assertEqual(len(list(Path(d).glob("*.sending"))), 0)  # 다 받은 뒤 지움
+
+
+class TopicPrefixTest(unittest.TestCase):
+    """시험용 두 번째 수집기: 앞붙이기는 보낼 때만, 버퍼에는 원래 이름(두 번 붙지 않게)."""
+
+    def _sink(self, d, prefix):
+        from unittest import mock
+
+        sink = pr.Sink.__new__(pr.Sink)
+        sink.prefix = prefix
+        sink.spool = pr.Spool(Path(d))
+        sink.p = mock.Mock()
+        sink.fatal = False
+        sink.failed = 0
+        return sink
+
+    def test_send_adds_prefix_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            sink = self._sink(d, "test-b.")
+            sink.send("upbit.trade.raw", "KRW-BTC", b"{}")
+            self.assertEqual(sink.p.produce.call_args[0][0], "test-b.upbit.trade.raw")
+
+    def test_default_is_operational_topic(self):
+        with tempfile.TemporaryDirectory() as d:
+            sink = pr.Sink.__new__(pr.Sink)  # 운영: 앞붙이기 없음(클래스 기본값)
+            from unittest import mock
+
+            sink.spool, sink.p, sink.fatal, sink.failed = pr.Spool(Path(d)), mock.Mock(), False, 0
+            sink.send("upbit.trade.raw", None, b"{}")
+            self.assertEqual(sink.p.produce.call_args[0][0], "upbit.trade.raw")
+
+    def test_failed_delivery_spools_original_name(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            sink = self._sink(d, "test-b.")
+            msg = mock.Mock()
+            msg.topic.return_value, msg.key.return_value, msg.value.return_value = (
+                "test-b.upbit.ticker.raw",
+                b"k",
+                b'{"a":1}',
+            )
+            sink._cb("err", msg)
+            rows = [json.loads(x) for f in Path(d).glob("*") for x in f.read_text().splitlines()]
+            self.assertEqual([r["topic"] for r in rows], ["upbit.ticker.raw"])
+
+    def test_bad_prefix_rejected(self):
+        for bad in ["Test.", "test-b", "a..", "../x.", "test b."]:
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                with unittest.mock.patch.object(pr, "http_get", side_effect=AssertionError):
+                    pr.main(["--topic-prefix", bad])
 
 
 class PongReasonTest(unittest.TestCase):

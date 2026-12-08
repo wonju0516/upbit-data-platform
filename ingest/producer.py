@@ -18,6 +18,7 @@ import asyncio
 import datetime as dt
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -373,7 +374,11 @@ class Spool:
 class Sink:
     """Kafka 발행. 실패한 메시지는 Spool로, Kafka가 다시 받기 시작하면 Spool을 비운다."""
 
-    def __init__(self, bootstrap: str, producer_id: str, spool: Spool):
+    # 시험용 두 번째 수집기가 운영 토픽에 섞이지 않게 토픽 앞에 붙임. 버퍼에는 원래 이름.
+    prefix = ""
+
+    def __init__(self, bootstrap: str, producer_id: str, spool: Spool, prefix: str = ""):
+        self.prefix = prefix
         self.conf = {
             "bootstrap.servers": bootstrap,
             "client.id": producer_id,
@@ -430,7 +435,10 @@ class Sink:
             self.sent += 1
             return
         self.failed += 1
-        self.spool.append(msg.topic(), msg.key(), msg.value())
+        topic = msg.topic()
+        if self.prefix and topic.startswith(self.prefix):
+            topic = topic[len(self.prefix) :]
+        self.spool.append(topic, msg.key(), msg.value())
         if self.failed % 1000 == 1:
             log(f"Kafka 쓰기 실패 → 버퍼에 쌓음 (누적 {self.failed}건): {err}")
 
@@ -442,7 +450,7 @@ class Sink:
             self._reset()
         k = key.encode() if key else None
         try:
-            self.p.produce(topic, value=value, key=k, on_delivery=self._cb)
+            self.p.produce(self.prefix + topic, value=value, key=k, on_delivery=self._cb)
         except (BufferError, KafkaException) as e:
             if isinstance(e, KafkaException) and e.args[0].fatal():
                 self.fatal = True
@@ -942,11 +950,18 @@ def main(argv: list[str] | None = None) -> int:
         help="이 초부터 체결 연결로 오는 것을 버려 침묵을 만듦 (T18 시험용, 한 번)",
     )
     ap.add_argument("--data-dir", default=str(REPO / "data" / "ingest"))
+    ap.add_argument(
+        "--topic-prefix",
+        default="",
+        help="시험용: 모든 토픽 이름 앞에 붙임(예: test-b.). 운영은 비움",
+    )
     a = ap.parse_args(argv)
+    if a.topic_prefix and not re.fullmatch(r"[a-z0-9-]+\.", a.topic_prefix):
+        ap.error("--topic-prefix는 소문자·숫자·-와 끝의 점 하나만 씁니다(예: test-b.)")
 
     body = json.loads(http_get(MARKETS_URL))
     spool = Spool(Path(a.data_dir) / "spool")
-    sink = Sink(a.bootstrap, a.producer_id, spool)
+    sink = Sink(a.bootstrap, a.producer_id, spool, a.topic_prefix)
     c = Collector(a, sink, krw_markets(body))
     c.publish_markets(body)
     try:

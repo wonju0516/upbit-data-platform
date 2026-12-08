@@ -197,6 +197,41 @@ services:
       options: {max-size: "20m", max-file: "5"}
     restart: unless-stopped
 
+  # 시험용 두 번째 수집기(09 M93, 운영 판정 전). 기본으로 안 뜸: --profile collector-b
+  # 토픽 앞에 test-b.를 붙여 운영 토픽·Bronze와 섞이지 않음. 상태·버퍼는 data/ingest-b/
+  #   docker compose -f docker/compose.yml --profile collector-b up -d --build collector-b
+  #   끄기: docker compose -f docker/compose.yml --profile collector-b stop collector-b
+  collector-b:
+    profiles: ["collector-b"]
+    build:
+      context: ..
+      dockerfile: docker/collector/Dockerfile
+    image: upbit-collector:test-b
+    container_name: upbit-collector-b
+    init: true
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    command:
+      - --producer-id=producer-b
+      - --bootstrap=kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --data-dir=/app/data/ingest
+      - --topic-prefix=test-b.
+    volumes: ["../data/ingest-b:/app/data/ingest"]
+    stop_grace_period: 90s
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p='/app/data/ingest/producer-b-state.json'; sys.exit(0 if time.time()-os.path.getmtime(p)<30 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+    restart: unless-stopped
+
   bronze:
     build:
       context: ..
