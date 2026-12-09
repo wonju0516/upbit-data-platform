@@ -7,9 +7,17 @@
 > **다음 AI가 먼저 읽을 것:** 2026-12-06 10:30 사용자 승인으로 운영을 재개했다(수집기·저장 앱 켜짐). 일일 배치는 아직 수동이고 노트북 Airflow DAG 반영 전이다. 아래 "재개 전 인계"는 중단 때의 이력이다.
 
 - 마지막 갱신: 2026-12-07
-- 운영 상태: **운영 중 — 2026-12-06 10:30 재개(사용자 승인)**. 12-05 07:05 ~ 12-06 10:30은 계획 정지 공백(98,789초)으로 기록됨, 체결은 REST로 보충. 중단 기록은 아래 "재개 전 인계"
+- 운영 상태: **계획 정지 — 2026-12-09 15:5x KST부터(사용자 요청: PC를 따로 써야 함)**. 컨테이너 전부 직접 정지(재부팅·Docker 재시작에도 안 올라옴), Docker Desktop·WSL 꺼짐, UpbitBootStart·UpbitWinMemSampler 작업 사용 안 함, 노트북 Grafana 정지(Discord 안 감)·Airflow `upbit_daily_checks` 일시 정지. 다시 켤 때 순서는 아래 '다시 켜기'
 - 대상 환경: 집 PC (Windows 11 + WSL2 Ubuntu + Docker Desktop)
 - 주 실행자: Claude Code (원격), 사용자 확인
+
+### 다시 켜기 (2026-12-09 계획 정지 뒤, 사용자가 켜 달라고 할 때)
+
+1. (선택, 사용자 승인) Windows `.wslconfig` memory 20GB→22GB, WSL 안 `/etc/sysctl.d/90-upbit-compaction.conf` min_free 256MB→512MB (14 T-011)
+2. 작업 스케줄러 일회 작업(/IT, 사용자 세션)으로 Ubuntu 먼저(`wsl -d Ubuntu -e true`) → Docker Desktop 시작(SSH 세션에서 켜지 않음, 13 C-048)
+3. `docker compose -f docker/compose.yml start`를 순서대로: zk → kafka → namenode·node·datanode → spark master·worker → bronze(저장 앱) → serve-sync·serve-live·serve-live-1m → collector·collector-b → gap-fill-b, 그리고 `docker compose -p upbit-monitor -f docker/monitor/pc.yml start`
+4. HDFS 안전 모드 해제·저장 앱 따라잡기·수집 재개 확인 → 노트북 Grafana 시작 → Airflow DAG 다시 켬 → UpbitBootStart·UpbitWinMemSampler 다시 사용
+5. 정지 구간은 공백 기록(PLANNED_STOP)으로 남고 체결은 REST 보충. 원장에 정지·재개 시각
 
 ## 단계 진행표
 
