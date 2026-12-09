@@ -56,6 +56,25 @@ class ExporterTest(unittest.TestCase):
         done, wait = ex.settle(wait, b, now_ms=240_000, settle_ms=180_000)
         self.assertEqual((done, wait), ([("ticker", 10_000, 0)], []))
 
+    def test_old_gaps_read_at_start_still_see_their_b_records(self):
+        # exporter를 켜면 며칠 치 A·B 공백을 한꺼번에 읽는다. B 기록을 먼저 버리면
+        # 지난 A 공백이 모두 "B가 다 메움"으로 잘못 세진다
+        day = 86_400_000
+        now = 10 * day
+        pending = [("orderbook", now - 2 * day, now - 2 * day + 11_000)]
+        b = [
+            {
+                "msg_type": "orderbook",
+                "gap_start_ms": now - 2 * day,
+                "gap_end_ms": now - 2 * day + 11_000,
+            }
+        ]
+        done, wait = ex.settle(pending, b, now)
+        self.assertEqual(done, [("orderbook", 11_000, 11_000)])
+        self.assertEqual(ex.prune_b(b, wait, now), [])  # 계산 뒤에는 버려도 됨
+        keep = ex.prune_b(b, [("ticker", now - 2 * day, now - 2 * day + 1)], now)
+        self.assertEqual(keep, b)  # 아직 기다리는 A 공백이 있으면 남김
+
     def test_one_broken_source_does_not_hide_others(self):
         e = ex.Exporter()
         for name in ex.SOURCES:

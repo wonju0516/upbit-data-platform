@@ -127,6 +127,12 @@ def settle(pending, b_rows, now_ms, settle_ms=SETTLE_MS):
     return done, wait
 
 
+def prune_b(b_rows, pending, now_ms, keep_ms=B_KEEP_MS):
+    """겹침 계산이 끝난 뒤, 기다리는 A 공백보다 keep_ms 넘게 앞선 B 기록만 버린다."""
+    since = min([s for _, s, _ in pending], default=now_ms) - keep_ms
+    return [r for r in b_rows if r.get("gap_end_ms", 0) >= since]
+
+
 class Out:
     def __init__(self):
         self.lines = []
@@ -307,8 +313,8 @@ class Exporter:
                 self.b_rows.append(json.loads(m.value()))
                 self.b_next = m.offset() + 1
         now_ms = int(time.time() * 1000)
-        self.b_rows = [r for r in self.b_rows if r.get("gap_end_ms", 0) >= now_ms - B_KEEP_MS]
         done, self.a_pending = settle(self.a_pending, self.b_rows, now_ms)
+        self.b_rows = prune_b(self.b_rows, self.a_pending, now_ms)
         for kind, _a_ms, both_ms in done:
             if kind not in self.both:
                 continue
