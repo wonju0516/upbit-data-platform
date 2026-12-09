@@ -37,6 +37,25 @@ class ExporterTest(unittest.TestCase):
             ],
         )
 
+    def test_both_gap_counts_only_time_b_also_missed(self):
+        b = [
+            {"msg_type": "orderbook", "gap_start_ms": 1_000, "gap_end_ms": 4_000},
+            {"msg_type": "orderbook", "gap_start_ms": 3_000, "gap_end_ms": 6_000},  # 겹치는 기록
+            {"msg_type": "ticker", "gap_start_ms": 0, "gap_end_ms": 99_000},  # 다른 종류
+        ]
+        self.assertEqual(ex.both_gap_ms("orderbook", 2_000, 10_000, b), 4_000)
+        self.assertEqual(ex.both_gap_ms("orderbook", 7_000, 10_000, b), 0)  # B가 다 메움
+        self.assertEqual(ex.both_gap_ms("trade", 0, 10_000, b), 0)
+
+    def test_settle_waits_for_late_b_records(self):
+        pending = [("orderbook", 0, 10_000), ("ticker", 50_000, 60_000)]
+        b = [{"msg_type": "orderbook", "gap_start_ms": 5_000, "gap_end_ms": 8_000}]
+        done, wait = ex.settle(pending, b, now_ms=200_000, settle_ms=180_000)
+        self.assertEqual(done, [("orderbook", 10_000, 3_000)])
+        self.assertEqual(wait, [("ticker", 50_000, 60_000)])
+        done, wait = ex.settle(wait, b, now_ms=240_000, settle_ms=180_000)
+        self.assertEqual((done, wait), ([("ticker", 10_000, 0)], []))
+
     def test_one_broken_source_does_not_hide_others(self):
         e = ex.Exporter()
         for name in ex.SOURCES:

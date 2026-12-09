@@ -213,6 +213,10 @@ def job_args(job: str, a) -> list[str]:
         ]
     if job == "recon-cases":
         return ["/tests/scenarios/recon_row_count_cases.py", "--contracts=/contracts"]
+    if job in ("silver-cases", "silver-replay"):
+        # Silver 시나리오 시험(합성 자료, 임시 Delta). 손으로 띄우면 Delta 설정이 빠짐(13 C-058)
+        f = "silver_bad_cases.py" if job == "silver-cases" else "silver_replay.py"
+        return [f"/tests/scenarios/{f}", "--pipelines=/app/pipelines", "--contracts=/contracts"]
     if job == "gold-dv-cases":
         # 운영 Gold는 읽기만, 쓰기는 시험 경로(hdfs /tmp)에만 하고 끝나면 지움(14 T-023)
         args = ["/tests/scenarios/gold_dv_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
@@ -370,6 +374,8 @@ def main_locked(argv: list[str] | None = None) -> int:
             "contract",
             "recon",
             "recon-cases",
+            "silver-cases",
+            "silver-replay",
             "gold-dv-cases",
             "rest-backfill-check",
             "compact",

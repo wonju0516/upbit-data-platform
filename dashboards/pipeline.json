@@ -11294,6 +11294,215 @@
      "legendFormat": "{{topic}} p{{partition}}"
     }
    ]
+  },
+  {
+   "id": 37,
+   "type": "stat",
+   "title": "수집기 A 빈 시간 (최근 24시간)",
+   "description": "A 혼자 기준 공백. 2대 운영 전에는 이것이 곧 데이터 공백이었음",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 72,
+    "w": 8,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#66c29a",
+        "value": null
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "displayName": "${__field.labels.type}",
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "auto",
+    "textMode": "value_and_name",
+    "orientation": "horizontal",
+    "text": {
+     "titleSize": 11,
+     "valueSize": 24
+    },
+    "wideLayout": false
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prom"
+     },
+     "expr": "sum by (type) (increase(upbit_ingest_gap_ms_total[24h])) / 1000",
+     "instant": true,
+     "legendFormat": "{{type}}"
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "type": "stat",
+   "title": "A·B 함께 빈 시간 (최근 24시간, 되살릴 수 없는 공백)",
+   "description": "A가 끊긴 동안 B도 비었던 시간(11 M-022). 호가·현재가는 이 시간만 실제로 빠짐. 체결은 REST로도 보충함. A 공백이 끝나고 3분 뒤 반영",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 72,
+    "w": 8,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#66c29a",
+        "value": null
+       },
+       {
+        "color": "#e8b54f",
+        "value": 10
+       },
+       {
+        "color": "#ef6f6c",
+        "value": 60
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "displayName": "${__field.labels.type}",
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "auto",
+    "textMode": "value_and_name",
+    "orientation": "horizontal",
+    "text": {
+     "titleSize": 11,
+     "valueSize": 24
+    },
+    "wideLayout": false
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prom"
+     },
+     "expr": "sum by (type) (increase(upbit_ingest_both_gap_ms_total[24h])) / 1000",
+     "instant": true,
+     "legendFormat": "{{type}}"
+    }
+   ]
+  },
+  {
+   "id": 39,
+   "type": "stat",
+   "title": "A 공백을 B가 다 메운 횟수 (최근 24시간)",
+   "description": "A 공백 중 B가 그 구간을 모두 받아 데이터가 빠지지 않은 횟수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 72,
+    "w": 8,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#66c29a",
+        "value": null
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "displayName": "${__field.labels.type}",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "auto",
+    "textMode": "value_and_name",
+    "orientation": "horizontal",
+    "text": {
+     "titleSize": 11,
+     "valueSize": 24
+    },
+    "wideLayout": false
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prom"
+     },
+     "expr": "sum by (type) (increase(upbit_ingest_b_covered_total[24h]))",
+     "instant": true,
+     "legendFormat": "{{type}}"
+    }
+   ]
   }
  ]
 }

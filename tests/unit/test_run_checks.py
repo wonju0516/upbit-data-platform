@@ -43,6 +43,15 @@ class RunChecksTest(unittest.TestCase):
             rc.job_args("recon-cases", a)[0], "/tests/scenarios/recon_row_count_cases.py"
         )
         self.assertEqual(
+            rc.job_args("silver-cases", a),
+            [
+                "/tests/scenarios/silver_bad_cases.py",
+                "--pipelines=/app/pipelines",
+                "--contracts=/contracts",
+            ],
+        )
+        self.assertEqual(rc.job_args("silver-replay", a)[0], "/tests/scenarios/silver_replay.py")
+        self.assertEqual(
             rc.job_args("gold-dv-cases", a),
             ["/tests/scenarios/gold_dv_cases.py", "--lake=hdfs://upbit/lake", "--date=2026-12-02"],
         )

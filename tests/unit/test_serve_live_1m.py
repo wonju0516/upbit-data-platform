@@ -51,7 +51,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(t["ms"], T0 + 15)
 
     def test_bad_trades_are_dropped(self):
-        self.assertIsNone(trade(1, T0, 100, 1, producer="producer-b"))  # 시험 수집기 M-003
+        self.assertIsNone(trade(1, T0, 100, 1, producer="producer-t"))  # 다른 수집기 M-003
         self.assertIsNone(trade(1, T0, 0, 1))
         self.assertIsNone(trade(1, T0, 100, 0))
         self.assertIsNone(trade(1, T0, 100, 1, side="X"))
@@ -141,6 +141,17 @@ class MinutesTest(unittest.TestCase):
         self.assertAlmostEqual(b["imbalance_close"], 0.0)  # 마지막 스냅샷(매수=매도)
         self.assertEqual(b["snapshot_count"], 2)
         self.assertEqual(b["last_event_at"], T0 + 2)
+
+    def test_collector_b_fills_and_same_snapshot_counts_once(self):
+        self.assertIsNotNone(trade(1, T0, 100, 1, producer="producer-b"))  # A 공백을 채운 B
+        m = sl.Minutes(T0, {})
+        m.add_book(book(T0 + 1, ask1=101.0, bid1=99.0))
+        m.add_book(book(T0 + 1, ask1=101.0, bid1=99.0))  # 같은 스냅샷을 B가 또 보냄
+        m.add_book(book(T0 + 2, ask1=102.0, bid1=98.0))
+        _, books = m.close_until(T0 + 65_000, 5_000)
+        (b,) = books
+        self.assertEqual(b["snapshot_count"], 2)
+        self.assertAlmostEqual(b["spread_bps_avg"], (200 + 400) / 2)
 
     def test_old_data_beyond_keep_is_ignored_and_pruned(self):
         m = sl.Minutes(T0, {}, keep_min=2)

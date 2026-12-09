@@ -38,6 +38,11 @@ STREAMS = {
     "orderbook": "upbit.orderbook.raw",
     "ticker": "upbit.ticker.raw",
 }
+# 예비 수집기 B의 공백 기록(11 M-022). A 공백 중 B도 비었던 시간만 "되살릴 수 없는 공백"이다
+B_GAP_TOPIC = "test-b.ops.ingest_gap"
+SETTLE_MS = 180_000  # B 공백 기록이 늦게 와도 반영되게 A 공백이 끝나고 기다리는 시간
+B_KEEP_MS = 6 * 3_600_000  # 겹침 계산용으로 들고 있는 B 공백 기록 기간
+BOTH_SINCE_MS = int(os.environ.get("BOTH_SINCE_MS", "1796688390000"))  # B 시작 12-08 09:06:30 KST
 KST = timezone(timedelta(hours=9))  # 컨테이너 시간대는 UTC라 알림 시각을 한국 시각으로 고정
 SAMPLE = 100  # 지연을 잴 때 칸마다 볼 최근 메시지 수
 RECON_DIR = os.environ.get("RECON_DIR", "/app/data/recon")
@@ -94,6 +99,34 @@ def newest_number(path):
     return max(names) if names else None
 
 
+def _merge(iv):
+    """겹치거나 맞닿은 구간을 합친다(tools/gap_overlap.py와 같은 계산)."""
+    out = []
+    for s, e in sorted(x for x in iv if x[1] > x[0]):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return [(s, e) for s, e in out]
+
+
+def both_gap_ms(kind, start, end, b_rows):
+    """A 공백 [start, end] 중 같은 종류의 B 공백과 겹치는 ms."""
+    b = _merge([(r["gap_start_ms"], r["gap_end_ms"]) for r in b_rows if r.get("msg_type") == kind])
+    return sum(max(0, min(end, e) - max(start, s)) for s, e in b)
+
+
+def settle(pending, b_rows, now_ms, settle_ms=SETTLE_MS):
+    """끝난 지 settle_ms가 지난 A 공백의 (종류, A ms, 함께 빈 ms)와 아직 기다릴 A 공백."""
+    done, wait = [], []
+    for kind, s, e in pending:
+        if now_ms - e >= settle_ms:
+            done.append((kind, e - s, both_gap_ms(kind, s, e, b_rows)))
+        else:
+            wait.append((kind, s, e))
+    return done, wait
+
+
 class Out:
     def __init__(self):
         self.lines = []
@@ -115,6 +148,10 @@ class Exporter:
         self.gap_next = None
         self.gaps = {k: [0, 0] for k in STREAMS}  # 끊긴 횟수, 끊긴 ms
         self.last_gap = {}  # 종류 → 마지막 끊김 기록 (원인·판정을 경보에 붙임)
+        self.b_next = None
+        self.b_rows = []  # 최근 B 공백 기록
+        self.a_pending = []  # B 기록을 기다리는 A 공백 (종류, 시작, 끝)
+        self.both = {k: [0, 0, 0] for k in STREAMS}  # 함께 빈 횟수, 함께 빈 ms, B가 다 메운 수
         self.quarantine = {}  # 로그 파일 이름 → 늘어난 행 수
         self.last = {}  # 표 → (마지막 로그 파일 이름, 버전, 쓴 시각 ms)
 
@@ -231,10 +268,13 @@ class Exporter:
                     self.gaps[v["msg_type"]][0] += 1
                     self.gaps[v["msg_type"]][1] += v["gap_ms"]
                     self.last_gap[v["msg_type"]] = v
+                    if v["gap_start_ms"] >= BOTH_SINCE_MS:
+                        self.a_pending.append((v["msg_type"], v["gap_start_ms"], v["gap_end_ms"]))
                 self.gap_next = m.offset() + 1
         for kind, (n, ms) in self.gaps.items():
             out.add("upbit_ingest_gap_events_total", n, type=kind)
             out.add("upbit_ingest_gap_ms_total", ms, type=kind)
+        self.both_gaps(out)
         for kind, g in self.last_gap.items():
             # 값은 늘 1이고 내용은 라벨에 둔다.
             # 경보가 종류(type)로 이어 붙여 알림에 원인·판정을 쓴다
@@ -251,6 +291,36 @@ class Exporter:
                 if g.get("backfill_failed_markets") is None
                 else g["backfill_failed_markets"],
             )
+
+    def both_gaps(self, out):
+        """A 공백 중 B도 비었던 시간(두 수집기 함께 빈 시간)과 B가 다 메운 A 공백 수."""
+        tp = TopicPartition(B_GAP_TOPIC, 0)
+        try:
+            low, high = self.consumer.get_watermark_offsets(tp, timeout=TIMEOUT)
+        except Exception:  # B 토픽이 없으면 함께 빈 시간을 내지 않는다
+            return
+        start = low if self.b_next is None else max(low, self.b_next)
+        if high > start:
+            for m in self.read(
+                [TopicPartition(B_GAP_TOPIC, 0, start)], {(B_GAP_TOPIC, 0): (low, high)}
+            ):
+                self.b_rows.append(json.loads(m.value()))
+                self.b_next = m.offset() + 1
+        now_ms = int(time.time() * 1000)
+        self.b_rows = [r for r in self.b_rows if r.get("gap_end_ms", 0) >= now_ms - B_KEEP_MS]
+        done, self.a_pending = settle(self.a_pending, self.b_rows, now_ms)
+        for kind, _a_ms, both_ms in done:
+            if kind not in self.both:
+                continue
+            if both_ms > 0:
+                self.both[kind][0] += 1
+                self.both[kind][1] += both_ms
+            else:
+                self.both[kind][2] += 1
+        for kind, (n, ms, covered) in self.both.items():
+            out.add("upbit_ingest_both_gap_events_total", n, type=kind)
+            out.add("upbit_ingest_both_gap_ms_total", ms, type=kind)
+            out.add("upbit_ingest_b_covered_total", covered, type=kind)
 
     def work(self, out):
         """운영 PC에서 돌던 조사·시험. 표시가 없으면 "없음".

@@ -3,7 +3,8 @@
 확정 1분 캔들(Gold → serve_candle_1m)은 평소 4~5분 늦어(09 M72) 1분 예측도 그만큼 늦었다(10 한계).
 이 잡은 Gold와 같은 규칙(11 G-003·G-009, pipelines/gold_transform.py)으로 분을 묶어 분이 끝나고
 몇 초 뒤에 쓴다. 검증 전 값이고, 확정 캔들이 들어오면 그 값이 우선이다(ml/serve_data.py).
-- 시험 수집기(producer_id가 producer-a가 아님, 11 M-003)의 메시지는 쓰지 않는다.
+- 본 수집기 A와, A가 끊긴 구간을 채운 예비 수집기 B(11 M-003·M-022)의 메시지만 쓴다.
+  호가는 (마켓, 업비트 시각)이 같으면 한 번만 센다(A·B가 겹치는 앞뒤 여유분, M-011과 같은 키).
 - 체결은 (마켓, sequential_id)로 중복을 뺀다. 체결이 없던 분은 직전 종가로 채운다(is_filled).
   직전 종가는 시작 10분 전부터 읽은 체결, 없으면 확정 표의 마지막 종가.
 - 체결 공백 기록(ops.ingest_gap)이 걸친 분은 has_gap(REST로 다 채운 공백은 뺌, G-004).
@@ -24,7 +25,8 @@ from decimal import Decimal
 TRADE_TOPIC = "upbit.trade.raw"
 BOOK_TOPIC = "upbit.orderbook.raw"
 GAP_TOPIC = "ops.ingest_gap"
-PRODUCER = "producer-a"
+PRODUCER = "producer-a"  # 공백 기록은 A 것만 본다(G-004)
+PRODUCERS = ("producer-a", "producer-b")  # 11 M-003
 MIN = 60_000
 LATE_BAD_MS = 600_000  # Silver TIMESTAMP_INVALID와 같음
 ZERO = Decimal(0)
@@ -79,7 +81,7 @@ def _env(value: bytes | None, parse_float=float) -> tuple[dict, dict] | None:
     except (ValueError, TypeError):
         return None
     p = d.get("payload") if isinstance(d, dict) else None
-    if d.get("producer_id") != PRODUCER or not isinstance(p, dict):
+    if d.get("producer_id") not in PRODUCERS or not isinstance(p, dict):
         return None
     return d, p
 
@@ -219,8 +221,20 @@ class Minutes:
         if key[1] < max(self.first_ms, self.next_ms - self.keep):
             return
         b = self.books.setdefault(
-            key, {"n": 0, "sp_sum": 0.0, "sp_n": 0, "sp_max": None, "im_sum": 0.0, "im_n": 0}
+            key,
+            {
+                "n": 0,
+                "sp_sum": 0.0,
+                "sp_n": 0,
+                "sp_max": None,
+                "im_sum": 0.0,
+                "im_n": 0,
+                "ms": set(),
+            },
         )
+        if o["ms"] in b["ms"]:  # 같은 스냅샷이 두 수집기에서 옴
+            return
+        b["ms"].add(o["ms"])
         b["n"] += 1
         if o["spread_bps"] is not None:
             b["sp_sum"] += o["spread_bps"]
