@@ -117,14 +117,24 @@ def both_gap_ms(kind, start, end, b_rows):
 
 
 def settle(pending, b_rows, now_ms, settle_ms=SETTLE_MS):
-    """끝난 지 settle_ms가 지난 A 공백의 (종류, A ms, 함께 빈 ms)와 아직 기다릴 A 공백."""
+    """끝난 지 settle_ms가 지난 A 공백의 (종류, 시작, 끝, 함께 빈 ms)와 아직 기다릴 A 공백."""
     done, wait = [], []
     for kind, s, e in pending:
         if now_ms - e >= settle_ms:
-            done.append((kind, e - s, both_gap_ms(kind, s, e, b_rows)))
+            done.append((kind, s, e, both_gap_ms(kind, s, e, b_rows)))
         else:
             wait.append((kind, s, e))
     return done, wait
+
+
+def last_day(settled, now_ms, day_ms=86_400_000):
+    """최근 24시간에 끝난 A 공백의 종류별 (A 초, 함께 빈 초, B가 다 메운 수)."""
+    out = {}
+    for kind, s, e, both in settled:
+        if e >= now_ms - day_ms:
+            a_s, b_s, n = out.get(kind, (0.0, 0.0, 0))
+            out[kind] = (a_s + (e - s) / 1000, b_s + both / 1000, n + (both == 0))
+    return out
 
 
 def prune_b(b_rows, pending, now_ms, keep_ms=B_KEEP_MS):
@@ -157,7 +167,7 @@ class Exporter:
         self.b_next = None
         self.b_rows = []  # 최근 B 공백 기록
         self.a_pending = []  # B 기록을 기다리는 A 공백 (종류, 시작, 끝)
-        self.both = {k: [0, 0, 0] for k in STREAMS}  # 함께 빈 횟수, 함께 빈 ms, B가 다 메운 수
+        self.settled = []  # 겹침 계산이 끝난 A 공백 (종류, 시작, 끝, 함께 빈 ms), 최근 24시간
         self.quarantine = {}  # 로그 파일 이름 → 늘어난 행 수
         self.last = {}  # 표 → (마지막 로그 파일 이름, 버전, 쓴 시각 ms)
 
@@ -315,18 +325,15 @@ class Exporter:
         now_ms = int(time.time() * 1000)
         done, self.a_pending = settle(self.a_pending, self.b_rows, now_ms)
         self.b_rows = prune_b(self.b_rows, self.a_pending, now_ms)
-        for kind, _a_ms, both_ms in done:
-            if kind not in self.both:
-                continue
-            if both_ms > 0:
-                self.both[kind][0] += 1
-                self.both[kind][1] += both_ms
-            else:
-                self.both[kind][2] += 1
-        for kind, (n, ms, covered) in self.both.items():
-            out.add("upbit_ingest_both_gap_events_total", n, type=kind)
-            out.add("upbit_ingest_both_gap_ms_total", ms, type=kind)
-            out.add("upbit_ingest_b_covered_total", covered, type=kind)
+        self.settled = [x for x in self.settled + done if x[2] >= now_ms - 86_400_000]
+        # 24시간 합은 exporter가 직접 낸다. 켤 때마다 Kafka에 남은 기록을 다시 세므로
+        # Prometheus increase()로 구하면 재시작 뒤 지난 공백이 다시 더해진다
+        day = last_day(self.settled, now_ms)
+        for kind in STREAMS:
+            a_s, both_s, covered = day.get(kind, (0.0, 0.0, 0))
+            out.add("upbit_ingest_gap_24h_seconds", round(a_s, 3), type=kind, who="a")
+            out.add("upbit_ingest_gap_24h_seconds", round(both_s, 3), type=kind, who="both")
+            out.add("upbit_ingest_b_covered_24h", covered, type=kind)
 
     def work(self, out):
         """운영 PC에서 돌던 조사·시험. 표시가 없으면 "없음".

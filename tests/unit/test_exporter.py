@@ -51,10 +51,23 @@ class ExporterTest(unittest.TestCase):
         pending = [("orderbook", 0, 10_000), ("ticker", 50_000, 60_000)]
         b = [{"msg_type": "orderbook", "gap_start_ms": 5_000, "gap_end_ms": 8_000}]
         done, wait = ex.settle(pending, b, now_ms=200_000, settle_ms=180_000)
-        self.assertEqual(done, [("orderbook", 10_000, 3_000)])
+        self.assertEqual(done, [("orderbook", 0, 10_000, 3_000)])
         self.assertEqual(wait, [("ticker", 50_000, 60_000)])
         done, wait = ex.settle(wait, b, now_ms=240_000, settle_ms=180_000)
-        self.assertEqual((done, wait), ([("ticker", 10_000, 0)], []))
+        self.assertEqual((done, wait), ([("ticker", 50_000, 60_000, 0)], []))
+
+    def test_last_day_sums_only_gaps_that_ended_in_24h(self):
+        day = 86_400_000
+        settled = [
+            ("orderbook", 0, 11_000, 11_000),  # 하루 넘게 지남: 빼기
+            ("orderbook", day + 1_000, day + 5_000, 0),  # B가 다 메움
+            ("orderbook", day + 9_000, day + 20_000, 2_000),
+            ("ticker", day + 1_000, day + 2_000, 0),
+        ]
+        got = ex.last_day(settled, now_ms=day + 30_000)
+        self.assertEqual(got["orderbook"], (15.0, 2.0, 1))
+        self.assertEqual(got["ticker"], (1.0, 0.0, 1))
+        self.assertNotIn("trade", got)
 
     def test_old_gaps_read_at_start_still_see_their_b_records(self):
         # exporter를 켜면 며칠 치 A·B 공백을 한꺼번에 읽는다. B 기록을 먼저 버리면
@@ -70,7 +83,7 @@ class ExporterTest(unittest.TestCase):
             }
         ]
         done, wait = ex.settle(pending, b, now)
-        self.assertEqual(done, [("orderbook", 11_000, 11_000)])
+        self.assertEqual(done, [("orderbook", now - 2 * day, now - 2 * day + 11_000, 11_000)])
         self.assertEqual(ex.prune_b(b, wait, now), [])  # 계산 뒤에는 버려도 됨
         keep = ex.prune_b(b, [("ticker", now - 2 * day, now - 2 * day + 1)], now)
         self.assertEqual(keep, b)  # 아직 기다리는 A 공백이 있으면 남김

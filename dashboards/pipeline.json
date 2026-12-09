@@ -11356,7 +11356,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "sum by (type) (increase(upbit_ingest_gap_ms_total[24h])) / 1000",
+     "expr": "upbit_ingest_gap_24h_seconds{who=\"a\"}",
      "instant": true,
      "legendFormat": "{{type}}"
     }
@@ -11366,7 +11366,7 @@
    "id": 38,
    "type": "stat",
    "title": "A·B 함께 빈 시간 (최근 24시간, 되살릴 수 없는 공백)",
-   "description": "A가 끊긴 동안 B도 비었던 시간(11 M-022). 호가·현재가는 이 시간만 실제로 빠짐. 체결은 REST로도 보충함. A 공백이 끝나고 3분 뒤 반영",
+   "description": "A가 끊긴 동안 B도 비었던 시간(11 M-022). 호가·현재가는 이 시간만 실제로 빠짐(체결은 REST로도 보충). A 공백이 끝나고 3분 뒤 반영, exporter가 직접 계산",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -11431,7 +11431,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "sum by (type) (increase(upbit_ingest_both_gap_ms_total[24h])) / 1000",
+     "expr": "upbit_ingest_gap_24h_seconds{who=\"both\"}",
      "instant": true,
      "legendFormat": "{{type}}"
     }
@@ -11498,7 +11498,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "sum by (type) (increase(upbit_ingest_b_covered_total[24h]))",
+     "expr": "upbit_ingest_b_covered_24h",
      "instant": true,
      "legendFormat": "{{type}}"
     }
