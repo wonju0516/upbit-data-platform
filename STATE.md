@@ -44,7 +44,7 @@
   4-2. 노트북 API 교체 끝(12-08, M92). 남은 것: 브라우저에서 현재가가 초 단위로 바뀌는지 눈으로 확인
   4-4. **노드 묶기 적용 끝(M105)**, 남은 것: 12-08 일일 배치 검사로 다시 켠 시간 빠짐·중복 확인, 화면 표 신선도 경보(T-028).
   4-5. **T-011(Windows-WSL 연결)**: 12-07 밤 가장 심하게 재발. 다시 보내기로 넘길 뿐 원인 모름. 후보: 웹 검사를 WSL 안 node로(설치 승인 필요)
-  4-3. **수집기 2대 시험 중(12-08 09:05 KST~)**: `upbit-collector-b`(producer-b, 시험 토픽 `test-b.*`). 실제 끊김이 몇 번 쌓이면(하루쯤) `python3 tools/gap_overlap.py --since 2026-12-08T00:06:30`로 1대 공백·함께 빈 시간·메운 공백 수를 원장에 적고 09 D7 판정(M번호). 메모리 41MiB. 2대로 바꾸려면 11 M-003·공백 정의·silver_check·recon·exporter 변경(사용자 승인). 끄기: `docker compose -f docker/compose.yml --profile collector-b stop collector-b`
+  4-3. **수집기 2대 운영 중(12-09 14:26~, 09 D7·M112)**: A 본 수집, B(`upbit-collector-b`)는 `test-b.*`(보관 12시간), `upbit-gap-fill-b`가 A 공백 구간만 옮김. 확인할 것: 업비트가 닫은 실제 끊김에서 `docker logs upbit-gap-fill-b`의 filled 건수와 Silver B 행, 공백 표시를 'A·B 함께 빈 시간'으로 바꿀지(10 한계). 끄기: `docker compose -f docker/compose.yml stop gap-fill-b`, 되돌리기 이미지 `before-2collector`
   4-4. **2주 전 할 일(사용자 '일단 b로', 09 9절 제안)**: S3 백업(09 3절 확정: Bronze만 매일 HDFS → S3 distcp, AWS 계정·버킷 전용 권한·키 입력은 사용자), worker 3대 부하 시험, ML 튜닝(피처 v2·전체 마켓·탐색), 실시간 예측 경로·매일 재학습 배치·화면 위험도, 침묵 기준 확정, 개발 데이터 삭제(목록 확인)·디스크 압축, 그 뒤 2주 시작
   5. 12-08 10:30 일일 배치에서 `compact_gold`(Gold 그날 칸 합치기)·VACUUM 뒤 Gold 크기 확인(M79)
 - **12-07 끝남(사용자 승인 '배포하고 gold 해결'):** T-024 수집기 배포(M78), Gold 삭제 벡터 운영 적용(M79), 노트북 DAG에 `compact_gold` 반영. **확인할 것**: ① 12-08 10:30 일일 배치에서 `compact_gold`가 12-07 칸의 작은 파일을 합치는지·VACUUM 뒤 Gold 크기 ② 자릿수 긴 수량이 든 실제 끊김 보충에서 `rest_backfill_check` PASS ③ 12-07 공식 캔들 대사에서 배포(05:01 UTC) 뒤 반올림 차이 0
@@ -99,6 +99,7 @@
 | 2026-12-08 | **확정(사용자 "다해")**: 노트북 포트는 Tailscale 주소 또는 127.0.0.1만(모든 주소는 시험이 막음). 재부팅 대비 작업 스케줄러 UpbitBootStart(지우기: `schtasks /Delete /TN UpbitBootStart /F`) | 09 M109 |
 | 2026-12-08 | **확정(사용자, 12-01에 말하고 12-08 다시 확인)**: DataNode마다 Spark worker를 같은 노드로 붙인다(node 3개 = DataNode + worker). 시험은 M40. 적용 시점·순서는 STATE 다음 할 일 | 13 C-053 |
 | 2026-12-08 | **제안**: 화면 급변동 확률 구간은 50% 이상 높음·25% 이상 주의·그 밑 낮음, 최근 10분 안의 예측만 보임. 바꿀 곳: `web/src/market.ts` riskLevel, `api/app.py` markets | 이 표 |
+| 2026-12-09 | **확정(사용자 '이대로 진행')**: 수집기 2대 — A 본 수집, B는 따로 토픽(보관 12시간)에 쓰고 A가 빈 구간만 운영 토픽으로 옮김(`gap-fill-b`), Silver 중복은 A 먼저. **제안**: 여유 2초·30분 상한·12시간. 끄기: `docker compose -f docker/compose.yml stop gap-fill-b`(Silver의 B 허용은 남아도 B가 안 들어옴) | 09 D7·M110·M111, 11 M-003·M-011·M-022 |
 | 2026-12-08 | **제안**: 운영 ML은 노트북에서 화면 DB로 학습·예측(PC Spark 학습셋 없이). 매일 02:40 UTC 재학습, 나을 때만 교체. 끄기: `docker compose -p upbit-serve ... stop ml-live ml-train` | 09 M98·M99 |
 | 2026-12-08 | **제안**: 첫 모델 피처는 v2(`features/v2.py`). 학습셋 기본값은 v1 그대로(`--feature-version`으로 고름) | 09 M96 |
 | 2026-12-08 | **제안**: 첫 모델 설정은 LightGBM S11(잎 7·학습률 0.05·300회) + 스테이블코인 제외. 바꿀 곳: `ml/plan.py` SEARCH_GRID·STABLECOINS | 09 M93 |
@@ -174,6 +175,7 @@
 
 ## 최근 변경
 
+- 2026-12-09 · Claude · 수집기 2대 채택·배포(사용자 '이대로 진행'): B는 따로 토픽(보관 12시간), A가 끊긴 구간 앞뒤 2초만 `gap-fill-b`가 운영 토픽으로 옮김, Silver는 같은 키면 A 먼저(11 M-003·M-011·M-022, `9d1d35d`). 시나리오 시험 PASS, A 재시작 시험에서 공백 안 호가 592·현재가 75행을 B가 채우고 중복 0 · 09 M111·M112. WSL 메모리 재발 대응 중 일일 배치를 한 번 멈춤(13 C-057), 재시도로 배치 전부 성공
 - 2026-12-09 · Claude · T-011(Windows-WSL 연결 시간 초과) 원인: WSL 커널 자동 조각 모으기가 0이라 새 연결의 512KB 연속 메모리(vmbus order 7)를 못 구함. 20으로 켜고 캐시 비운 뒤 모아 1,436칸·접속 회복, 재부팅 유지 sysctl 파일(사용자 승인) · 14 T-011, `R20261209-004520-774de6`. remote.sh가 출력 속 오류 코드 글자로 오판하던 것도 고침
 - 2026-12-08 · Claude · 재부팅 뒤 Discord 알림 정리: 초록색 "해결"은 재부팅 동안 꺼졌던 worker·DataNode·표 정지 등이 돌아와 보낸 것이고, 실제 울리는 것은 원래 있던 "디스크 부족"(C: 여유 27%, vhdx가 공간을 안 돌려줌, T-023) 하나. worker·executor 부족 경보를 3대 기준으로(전에는 2대 미만일 때만), "화면 표 멈춤" 경보 추가·시험(울림·풀림 확인) · 09 M109. 노트북 포트 기준을 Tailscale 주소 또는 127.0.0.1로(사용자 확인). 재부팅 대비 UpbitBootStart 등록. 컨테이너 지도는 STRUCTURE.md. **잘못한 것**: 경보 첫 판이 정상일 때 울림 · 13 C-055
 - 2026-12-08 · Claude · 사용자 PC 재부팅: 페이지 파일 적용(커밋 한도 37.4→47.2GB, 88→79%). DataNode·worker 6개가 Ubuntu 경로 마운트 실패로 약 20분 꺼짐(T-029) → 다시 켜 복구, Spark는 master-2로 넘어감. 재발 방지 `tools/boot_start.py`(등록 대기). **잘못한 것**: 재부팅 전 확인 안 함, 원인을 처음 추측으로 말함 · 13 C-054
