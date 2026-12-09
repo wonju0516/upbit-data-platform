@@ -9,7 +9,9 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
-PRODUCTION = ["producer-a"]  # M-003
+# M-003: 본 수집기 A와, A가 끊긴 구간만 운영 토픽으로 옮겨지는 B(M-022, pipelines/gap_fill_b.py)
+PRODUCTION = ["producer-a", "producer-b"]
+PRIMARY = "producer-a"  # 같은 키면 A를 남긴다(M-011)
 RAW = "decimal(38,18)"
 PRICE, SIZE, SUM = "decimal(24,8)", "decimal(28,12)", "decimal(36,12)"
 KEYS = {  # M-011
@@ -396,9 +398,15 @@ TRANSFORMS = {
 }
 
 
+def _keep_order():
+    """같은 키에서 남길 행의 순서: 본 수집기 → 칸 → 오프셋 (M-011)."""
+    primary_first = F.when(F.col("producer_id") == PRIMARY, 0).otherwise(1)
+    return [primary_first, F.col("src_partition"), F.col("src_offset")]
+
+
 def mark_duplicates(df: DataFrame, table: str) -> DataFrame:
-    """ok 행 중 같은 키에서 (칸, 오프셋)이 가장 작은 것만 남기고 나머지는 duplicate (M-011)."""
-    w = Window.partitionBy("_status", *KEYS[table]).orderBy("src_partition", "src_offset")
+    """ok 행 중 같은 키에서 A 먼저, 그다음 (칸, 오프셋)이 가장 작은 것만 남긴다 (M-011)."""
+    w = Window.partitionBy("_status", *KEYS[table]).orderBy(*_keep_order())
     ok = F.col("_status") == "ok"
     first = F.when(ok, F.row_number().over(w))
     return df.withColumn(
@@ -413,7 +421,11 @@ def side_tables(df: DataFrame, table: str, bronze: str) -> dict[str, DataFrame]:
     key = F.concat_ws("|", *[F.col(c).cast("string") for c in KEYS[table]])
     kept = df.where("_status IN ('ok','duplicate')").withColumn(
         "kept_offset",
-        F.min("src_offset").over(Window.partitionBy(*KEYS[table])),
+        F.first("src_offset").over(
+            Window.partitionBy(*KEYS[table])
+            .orderBy(*_keep_order())
+            .rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)
+        ),
     )
     return {
         "silver_duplicate": kept.where("_status='duplicate'").select(

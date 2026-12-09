@@ -52,7 +52,7 @@ silver	silver_trade	규칙	10	best_ask_price	DECIMAL(24,8)	Y	-	payload.best_ask_
 silver	silver_trade	규칙	11	best_bid_price	DECIMAL(24,8)	Y	-	payload.best_bid_price	M-010	체결 시점 최우선 매수가(REST는 null)
 silver	silver_trade	규칙	12	stream_type	STRING	N	-	payload.stream_type|'REST'	M-010	SNAPSHOT / REALTIME / REST
 silver	silver_trade	규칙	13	source	STRING	N	-	source	M-003	upbit_ws / upbit_rest
-silver	silver_trade	규칙	14	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_trade	규칙	14	producer_id	STRING	N	-	producer_id	M-022	수집기 이름(본 수집기 A, 또는 A가 끊긴 구간을 채운 B)
 silver	silver_trade	규칙	15	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
 silver	silver_trade	규칙	16	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_trade	규칙	17	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
@@ -85,7 +85,7 @@ silver	silver_orderbook	규칙	25	bid_max_size	DECIMAL(28,12)	Y	-	max(bid_size)	
 silver	silver_orderbook	규칙	26	n_ask_levels	INT	N	-	count(ask_price>0)	M-012	유효한 매도 줄 수
 silver	silver_orderbook	규칙	27	n_bid_levels	INT	N	-	count(bid_price>0)	M-012	유효한 매수 줄 수
 silver	silver_orderbook	규칙	28	stream_type	STRING	N	-	payload.stream_type	M-010	SNAPSHOT / REALTIME
-silver	silver_orderbook	규칙	29	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_orderbook	규칙	29	producer_id	STRING	N	-	producer_id	M-022	수집기 이름(본 수집기 A, 또는 A가 끊긴 구간을 채운 B)
 silver	silver_orderbook	규칙	30	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
 silver	silver_orderbook	규칙	31	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_orderbook	규칙	32	src_partition	INT	N	-	kafka_partition	M-002	원천 칸
@@ -110,7 +110,7 @@ silver	silver_ticker	규칙	17	market_warning	STRING	N	-	payload.market_warning	
 silver	silver_ticker	규칙	18	is_trading_suspended	BOOLEAN	N	-	payload.is_trading_suspended	M-016	거래 정지
 silver	silver_ticker	규칙	19	delisting_date	DATE	Y	-	payload.delisting_date{year,month,day}	M-016	상장 폐지 예정일
 silver	silver_ticker	규칙	20	stream_type	STRING	N	-	payload.stream_type	M-010	SNAPSHOT / REALTIME
-silver	silver_ticker	규칙	21	producer_id	STRING	N	-	producer_id	M-003	수집기 이름
+silver	silver_ticker	규칙	21	producer_id	STRING	N	-	producer_id	M-022	수집기 이름(본 수집기 A, 또는 A가 끊긴 구간을 채운 B)
 silver	silver_ticker	규칙	22	event_date	DATE	N	P	event_at	M-006	파티션(UTC 날짜)
 silver	silver_ticker	규칙	23	src_topic	STRING	N	-	kafka_topic	M-002	원천 Kafka 토픽
 silver	silver_ticker	규칙	24	src_partition	INT	N	-	kafka_partition	M-002	원천 칸

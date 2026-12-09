@@ -74,6 +74,7 @@ def ob_msg(env_kw=None, **kw):
     return cc.env(json.dumps(ob(**kw)), msg_type="orderbook", **(env_kw or {}))
 
 
+PB = {"producer_id": "producer-b"}  # 수집기 B
 OB0 = [
     ("ok", ob_msg()),  # A
     ("ok", ob_msg(ts=T0 + 1000)),  # B
@@ -87,11 +88,16 @@ OB0 = [
     ("TIMESTAMP_INVALID", ob_msg(ts=LATE)),
     ("excluded", ob_msg(ts=T0 + 9000, env_kw={"producer_id": "producer-t"})),
     ("ok", ob_msg(ts=T0 + 2000, empty_bid=True)),  # C: 매수 쪽이 빈 호가는 정상
+    # 수집기 2대(M-003·M-011·M-022): 같은 배치에서 B가 앞 오프셋이어도 A를 남긴다
+    ("duplicate", ob_msg(ts=T0 + 4000, env_kw=PB)),  # E를 B가 먼저
+    ("ok", ob_msg(ts=T0 + 4000)),  # E를 A가 나중에
+    ("ok", ob_msg(ts=T0 + 4500, env_kw=PB)),  # F: A가 빈 구간을 B만 받음 → 정상
 ]
 OB1 = [
     ("duplicate", ob_msg(ts=T0 + 1000)),  # B 다시 (다음 배치)
     ("ok", ob_msg(ts=T0 + 3000)),  # D
     ("duplicate", ob_msg(ts=T0 + 3000)),  # D 다시 (같은 배치)
+    ("duplicate", ob_msg(ts=T0 + 1000, env_kw=PB)),  # B가 늦게 옮긴 앞뒤 여유분(다음 배치)
 ]
 
 
