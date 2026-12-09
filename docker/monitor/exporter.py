@@ -99,6 +99,21 @@ def newest_number(path):
     return max(names) if names else None
 
 
+def commit_rows(text):
+    """Delta 커밋 한 개에서 데이터를 바꾼 add의 행 수. VACUUM·OPTIMIZE 기록은 0."""
+    rows = 0
+    for line in text.splitlines():
+        add = json.loads(line).get("add") if line.strip() else None
+        if add and add.get("dataChange"):
+            rows += json.loads(add["stats"])["numRecords"]
+    return rows
+
+
+def recent_rows(entries, now_ms, window_ms):
+    """(행 수, 커밋 파일 시각 ms) 중 최근 window_ms에 쓰인 커밋의 행 수 합."""
+    return sum(r for r, at in entries if at >= now_ms - window_ms)
+
+
 def _merge(iv):
     """겹치거나 맞닿은 구간을 합친다(tools/gap_overlap.py와 같은 계산)."""
     out = []
@@ -414,13 +429,15 @@ class Exporter:
         for f in ls_after(log, "0"):
             name = f["pathSuffix"]
             if VERSION.match(name) and name not in self.quarantine:
-                rows = 0
-                for line in webhdfs(f"{log}/{name}", "OPEN").decode().splitlines():
-                    add = json.loads(line).get("add")
-                    if add and add["dataChange"]:
-                        rows += json.loads(add["stats"])["numRecords"]
-                self.quarantine[name] = rows
-        out.add("upbit_quarantine_rows_total", sum(self.quarantine.values()))
+                text = webhdfs(f"{log}/{name}", "OPEN").decode()
+                self.quarantine[name] = (commit_rows(text), f.get("modificationTime", 0))
+        out.add("upbit_quarantine_rows_total", sum(r for r, _ in self.quarantine.values()))
+        # 경보용: 최근 15분에 새로 들어온 격리 행. 표 버전으로 보면 vacuum 기록(행 0)에도
+        # 울렸다(14 T-030)
+        out.add(
+            "upbit_quarantine_rows_15m",
+            recent_rows(self.quarantine.values(), int(time.time() * 1000), 15 * 60_000),
+        )
 
     def recon(self, out):
         """pipelines/recon_candles.py 가 적은 공식 캔들 대사 결과 (최근 7일, d0이 가장 최근)."""

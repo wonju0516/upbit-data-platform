@@ -88,6 +88,47 @@ class ExporterTest(unittest.TestCase):
         keep = ex.prune_b(b, [("ticker", now - 2 * day, now - 2 * day + 1)], now)
         self.assertEqual(keep, b)  # 아직 기다리는 A 공백이 있으면 남김
 
+    def test_quarantine_rows_ignore_vacuum_and_optimize_commits(self):
+        vacuum = "\n".join(
+            [
+                json.dumps({"commitInfo": {"operation": "VACUUM START"}}),
+                json.dumps({"commitInfo": {"operation": "VACUUM END"}}),
+            ]
+        )
+        optimize = json.dumps(
+            {"add": {"dataChange": False, "stats": json.dumps({"numRecords": 500})}}
+        )
+        append = "\n".join(
+            [
+                json.dumps({"commitInfo": {"operation": "WRITE"}}),
+                json.dumps({"add": {"dataChange": True, "stats": json.dumps({"numRecords": 3})}}),
+                json.dumps({"add": {"dataChange": True, "stats": json.dumps({"numRecords": 2})}}),
+            ]
+        )
+        self.assertEqual(ex.commit_rows(vacuum), 0)  # 14 T-030: vacuum에 격리 경보가 울렸음
+        self.assertEqual(ex.commit_rows(optimize), 0)
+        self.assertEqual(ex.commit_rows(append), 5)
+
+    def test_quarantine_alert_counts_only_recent_rows(self):
+        entries = [(5, 1_000), (0, 900_000), (7, 950_000)]  # (행 수, 커밋 시각)
+        self.assertEqual(ex.recent_rows(entries, now_ms=1_000_000, window_ms=900_000), 7)
+        self.assertEqual(ex.recent_rows([(0, 999_000)], now_ms=1_000_000, window_ms=900_000), 0)
+        rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        block = rules.split("uid: quarantine")[1].split("- uid:")[0]
+        self.assertIn("upbit_quarantine_rows_15m > 0", block)
+        self.assertNotIn("upbit_table_version", block)
+
+    def test_short_planned_stop_is_not_sent_as_local_fault(self):
+        rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        block = rules.split("uid: ingest-reconnect")[1].split("- uid:")[0]
+        self.assertNotIn('side=\\"LOCAL\\"}', block)  # 계획 정지도 LOCAL로 보내던 식
+        self.assertEqual(block.count('reason!=\\"PLANNED_STOP\\"'), 2)
+        self.assertIn("[3-9][0-9]", block)  # 30초 넘는 공백은 계획 정지여도 보냄
+
     def test_one_broken_source_does_not_hide_others(self):
         e = ex.Exporter()
         for name in ex.SOURCES:
@@ -368,11 +409,14 @@ class NamesTest(unittest.TestCase):
         self.assertIn("group_left(at, gap_s, reason, side, backfilled, failed)", gap)
         self.assertIn("upbit_ingest_last_gap_info", gap)
         # 30초 넘음 · 우리 쪽 · 보충 실패만 보낸다. 정보 없이 보내는 대체 식은 없다 (09 M89)
-        self.assertIn('upbit_ingest_last_gap_info{side="LOCAL"}', gap)
+        # 우리 쪽 끊김은 보내되 짧은 계획 정지(PLANNED_STOP)는 장애가 아니라 뺀다(14 T-030)
+        self.assertIn('upbit_ingest_last_gap_info{side="LOCAL", reason!="PLANNED_STOP"}', gap)
         self.assertIn('{gap_s=~"([3-9][0-9]|[1-9][0-9][0-9]+)[.][0-9]"}', gap)
         self.assertIn('{failed!~"0|-"}', gap)
         self.assertNotIn("or on(type) (increase(", gap)
-        self.assertEqual(gap.count("group_left(at, gap_s"), gap.count('{side="LOCAL"}'))
+        self.assertEqual(
+            gap.count("group_left(at, gap_s"), gap.count('{side="LOCAL", reason!="PLANNED_STOP"}')
+        )
         # 같은 순간 노트북(PC 밖)도 끊겼는지 붙인다 (09 M54)
         self.assertIn("group_left(outside)", gap)
         self.assertIn("upbit_watch_gap_events_total", gap)
