@@ -16,7 +16,7 @@
 1. (선택, 사용자 승인) Windows `.wslconfig` memory 20GB→22GB, WSL 안 `/etc/sysctl.d/90-upbit-compaction.conf` min_free 256MB→512MB (14 T-011)
 2. 작업 스케줄러 일회 작업(/IT, 사용자 세션)으로 Ubuntu 먼저(`wsl -d Ubuntu -e true`) → Docker Desktop 시작(SSH 세션에서 켜지 않음, 13 C-048)
 3. `docker compose -f docker/compose.yml start`를 순서대로: zk → kafka → namenode·node·datanode → spark master·worker → bronze(저장 앱) → serve-sync·serve-live·serve-live-1m → collector·collector-b → gap-fill-b, 그리고 `docker compose -p upbit-monitor -f docker/monitor/pc.yml start`
-4. HDFS 안전 모드 해제·저장 앱 따라잡기·수집 재개 확인 → 노트북 Grafana 시작(3000번 bind 실패면 노트북 Windows에서 `tailscale serve --tcp=3000 off` → Grafana 시작 → `tailscale serve --bg --tcp=3000 tcp://127.0.0.1:3000`, 14 T-032) → Airflow DAG 다시 켬 → UpbitBootStart·UpbitWinMemSampler 다시 사용
+4. HDFS 안전 모드 해제·저장 앱 따라잡기·수집 재개 확인 → 노트북 Grafana 시작(12-10부터 127.0.0.1:3001, tailscale serve 3000 → 3001이라 순서 상관없음, 14 T-032) → Airflow DAG 다시 켬 → UpbitBootStart·UpbitWinMemSampler 다시 사용
 5. 정지 구간은 공백 기록(PLANNED_STOP)으로 남고 체결은 REST 보충. 원장에 정지·재개 시각
 6. **켠 뒤 커밋할 것(작업 트리에 있음)**: 원장 2행(`R20261209-070437-278a64` 계획 정지, `R20261209-082647-cf63b9` 분봉), 5·15·30분봉과 화면 다듬기 코드(`api/app.py`·`tests/unit/test_api.py`·`web/src/{api.ts,App.tsx,MarketDetail.tsx,Overview.tsx,Markets.tsx,SettingsPage.tsx,CandleChart.tsx,styles.css}`, 노트북에 이미 배포), 원장 3번째 행 R20261209-084252-05259d, 13 C-061·STATE. 순서: record 커밋(원장) → feat(web) 커밋 → docs 커밋 → push(승인)
 
@@ -186,6 +186,7 @@
 
 ## 최근 변경
 
+- 2026-12-10 · Claude · 노트북 Grafana를 3001번으로 옮겨 tailscale serve(3000)와 번호가 겹치지 않게 함, serve가 3000을 잡은 채 재시작해도 2초 healthy · 14 T-032, `R20261210-014404-13f338`. 세션 훅에 모니터링 compose의 웹훅 값 파일 인자 하나만 예외(사용자 승인)
 - 2026-12-10 · Claude · 계획 정지 뒤 재가동(09:14 KST): 체결 1,324,466건 보충·실패 0, WSL 20GB 유지(Windows 12.2→8.8GB, 프로젝트 외 앱 끔). 장애 2건 고침: 노트북 Grafana 3000번을 tailscale serve가 먼저 잡음(14 T-032), ml-live 읽기 트랜잭션이 열린 채 남아 serve-sync ALTER가 막힘 → `end_read`(14 T-031, 노트북 배포) · `R20261210-003200-2f4394`
 - 2026-12-09 · Claude · 화면 다듬기(사용자 지적, 디자인·문구 스킬 5개 기준): 캔들 봉 단위 버튼 한 묶음, 사이드바 '시세 수신' 카드, 기기별 검색 단축키 표시(⌘K/Ctrl K)와 Esc, 가운뎃점 나열·내부 용어 문구 정리, 좁은 화면 위쪽 바 넘침·한국어 줄바꿈 고침 · `R20261209-084252-05259d`. **잘못한 것**: 앞선 분봉 작업에서 디자인 스킬을 안 씀(13 C-062)
 - 2026-12-09 · Claude · 마켓 상세에 5·15·30분봉(사용자 요청): API가 1분 캔들을 업비트 분봉 경계로 묶음(채운 분은 시가·고가·저가 제외), 업비트 공식 분봉과 KRW-BTC 10개·KRW-CYBER 6개 모두 같음, 노트북 배포·브라우저 확인. PC 계획 정지 중이라 Mac에서 만들고 커밋은 켠 뒤 · `R20261209-082647-cf63b9`. **잘못한 것**: Mac tar 부속 파일 재발(13 C-061)

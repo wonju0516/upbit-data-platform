@@ -30,6 +30,8 @@ services:
     environment:
       TZ: Asia/Seoul
       GF_SERVER_HTTP_ADDR: 127.0.0.1
+      # 3000은 Windows tailscale serve(tailnet:3000 → 127.0.0.1:3001)가 씀. 미러 네트워크라 같은 번호면 충돌(14 T-032)
+      GF_SERVER_HTTP_PORT: "3001"
       GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
