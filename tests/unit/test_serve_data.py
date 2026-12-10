@@ -155,3 +155,102 @@ class ScheduleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _old_build_rows(candles, books, test_start):
+    """12-10까지의 train_daily.build_rows(메모리를 줄이기 전). 새 split_rows의 기준."""
+    import v1
+
+    feats = {m: v2.market_features(candles[m], books.get(m)) for m in candles}
+    v2.cross_market(feats)
+    fut = {
+        (f["market"], f["minute_start"]): f for m in candles for f in v2.future_ranges(candles[m])
+    }
+    train_end = test_start - v1.EMBARGO * v1.MINUTE
+    train, test = [], []
+    for rows in feats.values():
+        for r in rows:
+            f = fut.get((r["market"], r["minute_start"]))
+            if not r["is_valid"] or f is None or f["label_reason"]:
+                continue
+            r["future_range"] = f["future_range"]
+            if f["label_ready_at"] <= train_end:
+                train.append(r)
+            elif r["minute_start"] >= test_start:
+                test.append(r)
+    th = {}
+    for m in {r["market"] for r in train}:
+        th[m] = v1.percentile(
+            [r["future_range"] for r in train if r["market"] == m], 1 - v1.LABEL_TOP
+        )
+    for r in train + test:
+        r["label"] = v1.label_of(r["future_range"], th.get(r["market"]))
+    return (
+        [r for r in train if r["label"] is not None],
+        [r for r in test if r["label"] is not None],
+        th,
+    )
+
+
+def _series(market, n, seed):
+    import math as _m
+
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    out = []
+    for i in range(n):
+        c = 100 + 5 * _m.sin(i / (7 + seed)) + (i * seed % 11) * 0.3
+        out.append(
+            {
+                "market": market,
+                "minute_start": t0 + timedelta(minutes=i),
+                "high": c * (1.002 + 0.001 * (i % 5)),
+                "low": c * (0.998 - 0.001 * (i % 3)),
+                "close": c,
+                "volume": 2.0 + (i * seed) % 7,
+                "buy_volume": 1.0 + (i % 2),
+                "trade_count": 3 + i % 4,
+                "has_gap": False,
+            }
+        )
+    return out
+
+
+class SplitRowsTest(unittest.TestCase):
+    """메모리를 줄인 split_rows가 예전 build_rows와 행·피처·라벨·기준값이 모두 같다."""
+
+    def data(self):
+        import v1
+
+        n = 400
+        candles = {m: _series(m, n, k + 1) for k, m in enumerate([v1.BTC, "KRW-AAA", "KRW-BBB"])}
+        test_start = candles[v1.BTC][300]["minute_start"]
+        return candles, {}, test_start
+
+    def test_same_rows_features_labels_as_before(self):
+        import copy
+
+        candles, books, ts = self.data()
+        old_tr, old_te, old_th = _old_build_rows(copy.deepcopy(candles), books, ts)
+        new_tr, new_te, new_th = sd.split_rows(copy.deepcopy(candles), books, ts)
+        self.assertEqual(old_th, new_th)
+        self.assertGreater(len(old_tr), 100)
+        self.assertGreater(len(old_te), 10)
+        keep = ["market", "minute_start", "future_range", "label", *v2.FEATURE_COLUMNS]
+        for old, new in ((old_tr, new_tr), (old_te, new_te)):
+            key = lambda r: (r["market"], r["minute_start"])  # noqa: E731
+            old, new = sorted(old, key=key), sorted(new, key=key)
+            self.assertEqual(len(old), len(new))
+            for a, b in zip(old, new, strict=True):
+                self.assertEqual({k: a.get(k) for k in keep}, {k: b.get(k) for k in keep})
+
+    def test_rows_are_slim(self):
+        candles, books, ts = self.data()
+        tr, _, _ = sd.split_rows(candles, books, ts)
+        allowed = {"market", "minute_start", "future_range", "label", *v2.FEATURE_COLUMNS}
+        self.assertTrue(set(tr[0]) <= allowed, set(tr[0]) - allowed)
+
+    def test_vector_and_norm_unchanged_on_slim_rows(self):
+        candles, books, ts = self.data()
+        tr, te, _ = sd.split_rows(candles, books, ts)
+        norm = sd.fit_norm(tr, list(v2.FEATURE_COLUMNS), ["rv_15m"])
+        self.assertIsNotNone(sd.vector(te[0], norm))

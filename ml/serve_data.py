@@ -107,6 +107,61 @@ def _finite(v) -> bool:
     return v is not None and not isinstance(v, bool) and math.isfinite(v)
 
 
+def split_rows(candles, books, test_start):
+    """피처·미래 폭 → (train 행, test 행, 마켓별 기준값). train_daily가 쓴다.
+
+    예전(전체 마켓의 미래 폭을 한 사전에 모으고 피처 행을 통째로 들고 있음)과 값이 같고, 메모리를
+    줄이려고 미래 폭은 마켓마다 구해 바로 버리고 행에는 모델에 쓰는 칸만 남긴다(09 M118).
+    """
+    import v1
+    import v2
+
+    feats = {m: v2.market_features(candles[m], books.get(m)) for m in candles}
+    v2.cross_market(feats)
+    cols = v2.FEATURE_COLUMNS
+    train_end = test_start - v1.EMBARGO * v1.MINUTE
+    train, test = [], []
+    for m in list(feats):
+        rows = feats.pop(m)
+        fut = {f["minute_start"]: f for f in v2.future_ranges(candles[m])}
+        for r in rows:
+            f = fut.get(r["minute_start"])
+            if not r["is_valid"] or f is None or f["label_reason"]:
+                continue
+            slim = {c: r.get(c) for c in cols}
+            slim["market"] = r["market"]
+            slim["minute_start"] = r["minute_start"]
+            slim["future_range"] = f["future_range"]
+            if f["label_ready_at"] <= train_end:
+                train.append(slim)
+            elif r["minute_start"] >= test_start:
+                test.append(slim)
+    by: dict[str, list[float]] = {}
+    for r in train:
+        by.setdefault(r["market"], []).append(r["future_range"])
+    th = {m: v1.percentile(v, 1 - v1.LABEL_TOP) for m, v in by.items()}
+    for r in train + test:
+        r["label"] = v1.label_of(r["future_range"], th.get(r["market"]))
+    return (
+        [r for r in train if r["label"] is not None],
+        [r for r in test if r["label"] is not None],
+        th,
+    )
+
+
+def read_inputs(conn, p) -> tuple[dict, dict]:
+    """캔들·호가를 서버 쪽 커서로 조금씩 받아 바로 dict로 바꾼다(원본 행 목록을 따로 들지 않음)."""
+    with conn.cursor(name="ml_candles") as cur:
+        cur.itersize = 20000
+        cur.execute(CANDLE_SQL, p)
+        candles = to_candles(cur)
+    with conn.cursor(name="ml_books") as cur:
+        cur.itersize = 20000
+        cur.execute(ORDERBOOK_SQL, p)
+        books = to_books(cur)
+    return candles, books
+
+
 def fit_norm(rows: list[dict], cols, scale_cols) -> dict:
     """train 행으로 빈 값 채울 중앙값(칸별)과 마켓별 나눌 값(|값|의 중앙값, 0이면 1)을 구한다."""
     med = {}

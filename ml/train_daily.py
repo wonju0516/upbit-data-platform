@@ -27,36 +27,8 @@ MODEL_PARAMS = plan.SEARCH_GRID[11]  # 09 M93 제안: 잎 7·학습률 0.05·300
 
 
 def build_rows(candles, books, test_start):
-    """피처·미래 폭 → (train 행, test 행). 둘 다 is_valid이고 라벨을 쓸 수 있는 행만."""
-    feats = {m: v2.market_features(candles[m], books.get(m)) for m in candles}
-    v2.cross_market(feats)
-    fut = {
-        (f["market"], f["minute_start"]): f for m in candles for f in v2.future_ranges(candles[m])
-    }
-    train_end = test_start - v1.EMBARGO * v1.MINUTE
-    train, test = [], []
-    for rows in feats.values():
-        for r in rows:
-            f = fut.get((r["market"], r["minute_start"]))
-            if not r["is_valid"] or f is None or f["label_reason"]:
-                continue
-            r["future_range"] = f["future_range"]
-            if f["label_ready_at"] <= train_end:
-                train.append(r)
-            elif r["minute_start"] >= test_start:
-                test.append(r)
-    th = {}
-    for m in {r["market"] for r in train}:
-        th[m] = v1.percentile(
-            [r["future_range"] for r in train if r["market"] == m], 1 - v1.LABEL_TOP
-        )
-    for r in train + test:
-        r["label"] = v1.label_of(r["future_range"], th.get(r["market"]))
-    return (
-        [r for r in train if r["label"] is not None],
-        [r for r in test if r["label"] is not None],
-        th,
-    )
+    """피처·미래 폭 → (train 행, test 행, 기준값). 메모리를 줄인 serve_data.split_rows를 쓴다."""
+    return sd.split_rows(candles, books, test_start)
 
 
 def evaluate(bundle, rows):
@@ -115,8 +87,7 @@ def run_once(a, dsn) -> int:
     test_start = until - timedelta(hours=a.test_hours)
     p = {"since": since, "until": until, "skip": list(plan.STABLECOINS)}
     with psycopg.connect(dsn) as conn:
-        candles = sd.to_candles(conn.execute(sd.CANDLE_SQL, p).fetchall())
-        books = sd.to_books(conn.execute(sd.ORDERBOOK_SQL, p).fetchall())
+        candles, books = sd.read_inputs(conn, p)
     read_s = time.time() - t0
     notional = {
         m: sum(c["close"] * c["volume"] for c in cs if c["minute_start"] < test_start)
@@ -126,6 +97,7 @@ def run_once(a, dsn) -> int:
     candles = {m: v for m, v in candles.items() if m in keep}
     t1 = time.time()
     train, test, th = build_rows(candles, books, test_start)
+    del candles, books  # 이제 피처 행만 쓴다(메모리)
     feat_s = time.time() - t1
     cols = v2.check_inputs(v2.FEATURE_COLUMNS)
     scale_cols = [c for c in train_wf.SCALE if c in cols]
