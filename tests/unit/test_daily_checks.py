@@ -31,10 +31,23 @@ class DailyPlanTest(unittest.TestCase):
                 "vacuum_daily",
             ),
         )
-        self.assertEqual(tuple(x[1] for x in plan), (None, *dc.JOBS[:-1]))
+        self.assertEqual({x[0]: x[1] for x in plan}, dc.UPSTREAM)
+        # 기다리는 작업은 모두 앞 순서에 있음(순환 없음)
+        for job, upstream, _ in plan:
+            for prev in upstream:
+                self.assertLess(dc.JOBS.index(prev), dc.JOBS.index(job))
         self.assertEqual({x[2] for x in plan}, {"2026-12-02"})
         for job, _, day in plan:
             self.assertEqual(json.loads(dc.runner_script(job, day)), {"job": job, "date": day})
+
+    def test_checks_do_not_block_each_other(self):
+        # 12-07·12-10: 공식 캔들 대사 FAIL로 contract가 건너뛰어짐 → 검사 셋은 gold만 기다림
+        for job in ("recon", "recon_candles", "contract"):
+            self.assertEqual(dc.UPSTREAM[job], ("gold",))
+        self.assertNotIn("recon_candles", dc.UPSTREAM["contract"])
+        # 정리 작업은 검사가 모두 끝난 뒤
+        self.assertEqual(set(dc.UPSTREAM["compact_gold"]), {"recon", "recon_candles", "contract"})
+        self.assertNotIn(dc.VERDICT, dc.JOBS)
 
     def test_date_uses_interval_end_not_current_time(self):
         for instant, want in [
@@ -124,10 +137,15 @@ class DailyPlanTest(unittest.TestCase):
     def test_real_airflow_dependencies_when_available(self):
         self.assertEqual(dc.dag.max_active_runs, 1)
         self.assertTrue(dc.dag.catchup)
-        for job, previous, _ in dc.daily_plan(datetime(2026, 12, 3, tzinfo=dc.KST)):
-            self.assertEqual(
-                dc.dag.get_task(job).upstream_task_ids, {previous} if previous else set()
-            )
+        for job, upstream, _ in dc.daily_plan(datetime(2026, 12, 3, tzinfo=dc.KST)):
+            self.assertEqual(dc.dag.get_task(job).upstream_task_ids, set(upstream))
+        verdict = dc.dag.get_task(dc.VERDICT)
+        self.assertEqual(verdict.upstream_task_ids, set(dc.JOBS))
+        self.assertEqual(
+            getattr(verdict.trigger_rule, "value", verdict.trigger_rule), "all_success"
+        )
+        # 실행 상태를 정하는 마지막 단계는 판정 하나
+        self.assertEqual({t.task_id for t in dc.dag.leaves}, {dc.VERDICT})
 
 
 class SSHOutputTest(unittest.TestCase):

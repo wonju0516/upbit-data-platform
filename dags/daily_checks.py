@@ -26,6 +26,23 @@ JOBS = (
     "compact_gold",
     "vacuum_daily",
 )
+# 각 작업이 기다리는 앞 작업. 서로 독립인 검사(recon·recon_candles·contract)는 gold만 기다려
+# 하나가 실패해도 다른 검사는 돈다(12-07·12-10 contract가 대사 FAIL로 건너뛰어짐, notes/09 2절).
+UPSTREAM = {
+    "compact": (),
+    "silver": ("compact",),
+    "gold_recompute": ("silver",),
+    "gold": ("gold_recompute",),
+    "recon": ("gold",),
+    "recon_candles": ("gold",),
+    "contract": ("gold",),
+    "compact_gold": ("recon", "recon_candles", "contract"),
+    "vacuum_daily": ("compact_gold",),
+}
+# 마지막 판정: 모든 작업이 성공해야 성공. 하나라도 실패·건너뜀이면 판정이 upstream_failed가
+# 되고 Airflow가 그날 실행을 실패로 표시한다(VACUUM이 늘 돌아 실패한 날도 '성공'으로
+# 보이던 것, 14 T-034).
+VERDICT = "verdict"
 SCHEDULE = "30 10 * * *"
 # 첫 구간 시작. 켤 때 지난 날짜(12-02~12-05)를 몰아서 다시 돌리지 않게 12-06부터 잡는다.
 # 이 시각부터 하루 뒤(12-07 10:30)에 처음 돌고 대상은 12-06이다.
@@ -52,8 +69,9 @@ def trigger_rule(job: str) -> str:
 
 
 def daily_plan(interval_end: datetime) -> tuple:
+    """(작업, 기다리는 앞 작업들, 대상 날짜). 순서는 JOBS."""
     day = target_date(interval_end)
-    return tuple((job, JOBS[i - 1] if i else None, day) for i, job in enumerate(JOBS))
+    return tuple((job, UPSTREAM[job], day) for job in JOBS)
 
 
 def runner_script(job: str, day: str) -> str:
@@ -137,6 +155,7 @@ try:
 
     from airflow.exceptions import AirflowFailException
     from airflow.providers.ssh.hooks.ssh import SSHHook
+    from airflow.providers.standard.operators.empty import EmptyOperator
     from airflow.providers.standard.operators.python import PythonOperator
     from airflow.sdk import DAG, BaseHook
     from airflow.timetables.interval import CronDataIntervalTimetable
@@ -184,12 +203,18 @@ else:
         tags=["daily", "not-deployed"],
     ) as dag:
         tasks = {}
-        for job, previous, _ in daily_plan(datetime(2026, 12, 3, 10, 30, tzinfo=KST)):
+        for job, upstream, _ in daily_plan(datetime(2026, 12, 3, 10, 30, tzinfo=KST)):
             tasks[job] = PythonOperator(
                 task_id=job,
                 python_callable=execute_step,
                 op_kwargs={"job": job},
                 trigger_rule=trigger_rule(job),
             )
-            if previous is not None:
-                tasks[previous] >> tasks[job]
+            for prev in upstream:
+                tasks[prev] >> tasks[job]
+        # 실패 알림은 실패한 작업이 이미 보냈으므로 판정은 알림 없이 실행 상태만 실패로 만든다
+        verdict = EmptyOperator(
+            task_id=VERDICT, trigger_rule="all_success", on_failure_callback=None
+        )
+        for job in JOBS:
+            tasks[job] >> verdict
