@@ -768,12 +768,11 @@ h1 .star {
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* 검색 칸에 들어가 있으면 단축키 표시는 숨긴다 */
-.pill:focus-within .kbd {
-  visibility: hidden;
-}
-.kbd {
-  font-family: inherit;
+/* 캔들 카드 위쪽: 봉 단위 버튼을 왼쪽에(제목 없이) */
+.chart-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
 }
 /* 제목 아래 보조 정보는 점으로 잇지 않고 간격으로 나눈다 */
 .sub.meta {

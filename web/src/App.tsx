@@ -220,9 +220,6 @@ export default function App() {
                 placeholder="마켓 이름이나 코드"
                 aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"}
               />
-              <kbd className="kbd" aria-hidden="true">
-                {MAC ? "⌘K" : "Ctrl K"}
-              </kbd>
             </form>
             <div className="sp" />
             <span className={`live${f.level === "ok" ? " ok" : ""}`} role="status">

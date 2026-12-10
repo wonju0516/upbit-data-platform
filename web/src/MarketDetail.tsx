@@ -68,9 +68,11 @@ export function MarketDetail(s: Shared & { market: string }) {
       {!m && !s.loading && <p className="error">목록에 없는 마켓입니다.</p>}
 
       <Card delay={0.05}>
-        <CardHead title={`${unit}분봉`}>
+        {/* 거래소 차트처럼 봉 단위 버튼이 곧 제목 역할(따로 'n분봉' 제목을 두지 않음) */}
+        <div className="chart-bar">
+          <h2 className="sr-only">가격 차트</h2>
           <Seg label="봉 단위" value={unit} options={UNITS} onChange={setUnit} />
-        </CardHead>
+        </div>
         {candles.loading ? (
           <p className="empty">캔들을 불러오는 중…</p>
         ) : (
