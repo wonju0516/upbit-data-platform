@@ -7,7 +7,7 @@
 > **다음 AI가 먼저 읽을 것:** 2026-12-06 10:30 사용자 승인으로 운영을 재개했다(수집기·저장 앱 켜짐). 일일 배치는 아직 수동이고 노트북 Airflow DAG 반영 전이다. 아래 "재개 전 인계"는 중단 때의 이력이다.
 
 - 마지막 갱신: 2026-12-07
-- 운영 상태: **계획 정지 — 2026-12-09 15:5x KST부터(사용자 요청: PC를 따로 써야 함)**. 컨테이너 전부 직접 정지(재부팅·Docker 재시작에도 안 올라옴), Docker Desktop·WSL 꺼짐, UpbitBootStart·UpbitWinMemSampler 작업 사용 안 함, 노트북 Grafana 정지(Discord 안 감)·Airflow `upbit_daily_checks` 일시 정지. 다시 켤 때 순서는 아래 '다시 켜기'
+- 운영 상태: **운영 중 — 2026-12-10 09:14 KST 재가동(사용자 '켜')**. 12-09 15:5x~12-10 09:13 계획 정지는 공백 기록(PLANNED_STOP 61,321초), 체결 1,324,466건 REST 보충·실패 0(`R20261210-003200-2f4394`). WSL은 20GB 유지(Windows 앱 켜면 12.2GB라 22GB 불가, 프로젝트 외 앱은 끈 채로)
 - 대상 환경: 집 PC (Windows 11 + WSL2 Ubuntu + Docker Desktop)
 - 주 실행자: Claude Code (원격), 사용자 확인
 
@@ -16,8 +16,9 @@
 1. (선택, 사용자 승인) Windows `.wslconfig` memory 20GB→22GB, WSL 안 `/etc/sysctl.d/90-upbit-compaction.conf` min_free 256MB→512MB (14 T-011)
 2. 작업 스케줄러 일회 작업(/IT, 사용자 세션)으로 Ubuntu 먼저(`wsl -d Ubuntu -e true`) → Docker Desktop 시작(SSH 세션에서 켜지 않음, 13 C-048)
 3. `docker compose -f docker/compose.yml start`를 순서대로: zk → kafka → namenode·node·datanode → spark master·worker → bronze(저장 앱) → serve-sync·serve-live·serve-live-1m → collector·collector-b → gap-fill-b, 그리고 `docker compose -p upbit-monitor -f docker/monitor/pc.yml start`
-4. HDFS 안전 모드 해제·저장 앱 따라잡기·수집 재개 확인 → 노트북 Grafana 시작 → Airflow DAG 다시 켬 → UpbitBootStart·UpbitWinMemSampler 다시 사용
+4. HDFS 안전 모드 해제·저장 앱 따라잡기·수집 재개 확인 → 노트북 Grafana 시작(3000번 bind 실패면 노트북 Windows에서 `tailscale serve --tcp=3000 off` → Grafana 시작 → `tailscale serve --bg --tcp=3000 tcp://127.0.0.1:3000`, 14 T-032) → Airflow DAG 다시 켬 → UpbitBootStart·UpbitWinMemSampler 다시 사용
 5. 정지 구간은 공백 기록(PLANNED_STOP)으로 남고 체결은 REST 보충. 원장에 정지·재개 시각
+6. **켠 뒤 커밋할 것(작업 트리에 있음)**: 원장 2행(`R20261209-070437-278a64` 계획 정지, `R20261209-082647-cf63b9` 분봉), 5·15·30분봉과 화면 다듬기 코드(`api/app.py`·`tests/unit/test_api.py`·`web/src/{api.ts,App.tsx,MarketDetail.tsx,Overview.tsx,Markets.tsx,SettingsPage.tsx,CandleChart.tsx,styles.css}`, 노트북에 이미 배포), 원장 3번째 행 R20261209-084252-05259d, 13 C-061·STATE. 순서: record 커밋(원장) → feat(web) 커밋 → docs 커밋 → push(승인)
 
 ## 단계 진행표
 
@@ -185,6 +186,9 @@
 
 ## 최근 변경
 
+- 2026-12-10 · Claude · 계획 정지 뒤 재가동(09:14 KST): 체결 1,324,466건 보충·실패 0, WSL 20GB 유지(Windows 12.2→8.8GB, 프로젝트 외 앱 끔). 장애 2건 고침: 노트북 Grafana 3000번을 tailscale serve가 먼저 잡음(14 T-032), ml-live 읽기 트랜잭션이 열린 채 남아 serve-sync ALTER가 막힘 → `end_read`(14 T-031, 노트북 배포) · `R20261210-003200-2f4394`
+- 2026-12-09 · Claude · 화면 다듬기(사용자 지적, 디자인·문구 스킬 5개 기준): 캔들 봉 단위 버튼 한 묶음, 사이드바 '시세 수신' 카드, 기기별 검색 단축키 표시(⌘K/Ctrl K)와 Esc, 가운뎃점 나열·내부 용어 문구 정리, 좁은 화면 위쪽 바 넘침·한국어 줄바꿈 고침 · `R20261209-084252-05259d`. **잘못한 것**: 앞선 분봉 작업에서 디자인 스킬을 안 씀(13 C-062)
+- 2026-12-09 · Claude · 마켓 상세에 5·15·30분봉(사용자 요청): API가 1분 캔들을 업비트 분봉 경계로 묶음(채운 분은 시가·고가·저가 제외), 업비트 공식 분봉과 KRW-BTC 10개·KRW-CYBER 6개 모두 같음, 노트북 배포·브라우저 확인. PC 계획 정지 중이라 Mac에서 만들고 커밋은 켠 뒤 · `R20261209-082647-cf63b9`. **잘못한 것**: Mac tar 부속 파일 재발(13 C-061)
 - 2026-12-09 · Claude · Discord 알림 5개 조사: 4개는 제 배포·A 재시작(미리 안 알림, 13 C-060), '격리 발생'은 경보식이 표 버전을 봐 vacuum 때마다 거짓으로 울리던 결함 → 실제 격리 행 기준으로 고치고, 짧은 계획 정지는 LOCAL 장애로 안 보내게 함(14 T-030 해결, 09 M116)
 - 2026-12-09 · Claude · 대시보드에 'A·B 함께 빈 시간'(exporter 24시간 게이지, 검증 도구와 같음, 결함 2개 고침), 화면 1분 집계가 B 채움도 받고 같은 호가는 한 번만, Silver 시나리오 시험을 실행기 작업(silver-cases·silver-replay)으로. WSL 조각화는 256MB로 12시간 22번→4시간 1번(512MB는 메모리 여유 때문에 되돌림), contract 2시간 20분 원인 분해 · 09 M113~M115. **잘못한 것**: 확인 없이 단정한 보고 3가지, 손으로 시험을 띄워 실패 · 13 C-058·C-059
 - 2026-12-09 · Claude · 수집기 2대 채택·배포(사용자 '이대로 진행'): B는 따로 토픽(보관 12시간), A가 끊긴 구간 앞뒤 2초만 `gap-fill-b`가 운영 토픽으로 옮김, Silver는 같은 키면 A 먼저(11 M-003·M-011·M-022, `9d1d35d`). 시나리오 시험 PASS, A 재시작 시험에서 공백 안 호가 592·현재가 75행을 B가 채우고 중복 0 · 09 M111·M112. WSL 메모리 재발 대응 중 일일 배치를 한 번 멈춤(13 C-057), 재시도로 배치 전부 성공
