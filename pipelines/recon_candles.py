@@ -35,7 +35,7 @@ KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "only_
 SETTLE = 900  # 오늘을 볼 때 최근 15분은 아직 만드는 중이라 뺀다
 MIN_RENAME_OVERLAP = 10  # 이름 변경으로 볼 최소 겹침 분(우연히 같은 짧은 구간을 막음)
 # 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 이만큼 앞에서 끝난 마켓을 '목록에서 빠짐'으로 본다
-REMOVED_AFTER = 3600
+REMOVED_AFTER = 900  # serve_sync·exporter와 같은 값(목록 3번)
 
 
 def epoch(day):
