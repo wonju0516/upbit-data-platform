@@ -59,13 +59,56 @@ SOURCES = (
     "tables",
     "files",
     "recon",
+    "markets",
     "queries",
     "hdfs",
     "spark",
     "work",
 )
 RECON_FILE = re.compile(r"^\d{4}-\d\d-\d\d\.json$")
+MARKET_TOPIC = "upbit.market.raw"
+# 마켓 목록은 5분마다 온다. 가장 최근 목록보다 15분(3번) 넘게 안 보이면 목록에서 빠진 것
+MARKET_GONE_MS = 900_000
+MARKET_WINDOW_MS = 86_400_000  # 바뀐 마켓을 알리는 기간이자 처음 켤 때 거슬러 읽는 범위
 VERSION = re.compile(r"^(\d{20})\.json$")
+
+
+def market_changes(seen, since_ms, now_ms):
+    """마켓 목록 기록에서 바뀐 마켓을 찾는다.
+
+    seen은 {마켓: [처음 본 ms, 마지막 본 ms, 마지막 유의 표시, 한글 이름]},
+    돌려주는 것은 [(마켓, 종류, 설명, 시각 ms)].
+
+    빠진 마켓은 같은 한글 이름의 새 마켓이 하나 생겼으면 이름 변경(CPOOL→CLEAR), 빠지기 직전 유의
+    표시면 상장폐지(BLUR), 아니면 이유 모름. 처음 읽기 시작한 때부터 있던 마켓은 새 상장이 아니다.
+    """
+    if not seen:
+        return []
+    latest = max(v[1] for v in seen.values())
+    gone = {
+        m: v
+        for m, v in seen.items()
+        if latest - v[1] >= MARKET_GONE_MS and now_ms - v[1] < MARKET_WINDOW_MS
+    }
+    new = {
+        m: v
+        for m, v in seen.items()
+        if v[0] - since_ms >= MARKET_GONE_MS and now_ms - v[0] < MARKET_WINDOW_MS
+    }
+    out, renamed = [], set()
+    for m, v in sorted(gone.items()):
+        twin = [n for n, w in new.items() if v[3] and w[3] == v[3]]
+        if len(twin) == 1:
+            out.append((m, "renamed", f"이름 변경 → {twin[0]}", v[1]))
+            renamed.add(twin[0])
+        elif v[2]:
+            out.append((m, "delisted", "상장폐지(유의 종목이었음)", v[1]))
+        else:
+            out.append((m, "removed", "목록에서 빠짐(이유 모름)", v[1]))
+    for m, v in sorted(new.items()):
+        if m not in renamed:
+            out.append((m, "listed", "새로 상장", v[0]))
+    return out
 
 
 def fetch(url):
@@ -185,6 +228,9 @@ class Exporter:
         self.settled = []  # 겹침 계산이 끝난 A 공백 (종류, 시작, 끝, 함께 빈 ms), 최근 24시간
         self.quarantine = {}  # 로그 파일 이름 → 늘어난 행 수
         self.last = {}  # 표 → (마지막 로그 파일 이름, 버전, 쓴 시각 ms)
+        self.mk_next = None  # 마켓 목록 토픽에서 다음에 읽을 위치
+        self.mk_since = 0  # 처음 읽기 시작한 시각(이때부터 있던 마켓은 새 상장이 아님)
+        self.mk = {}  # 마켓 → [처음 본 ms, 마지막 본 ms, 유의 표시, 한글 이름]
 
     def ingest(self, out):
         state_path = os.path.join(INGEST_DIR, "producer-a-state.json")
@@ -470,6 +516,56 @@ class Exporter:
             out.add("upbit_recon_day", int(m) + int(d) / 100, day=f"d{i}")
             if i == 0:
                 out.add("upbit_recon_checked_at_seconds", r["checked_at"])
+                # 공식 404로 건너뛴 마켓 중 사람이 볼 것(폐지·이름 변경이 아닌 것, recon_candles)
+                warn = r.get("skipped_warn") or []
+                out.add(
+                    "upbit_recon_skipped_warn",
+                    len(warn),
+                    date=r["date"],
+                    markets=",".join(warn) or "-",
+                )
+
+    def markets(self, out):
+        """업비트 마켓 목록(수집기가 5분마다 Kafka에 씀)에서 상장폐지·이름 변경·새 상장을 찾는다."""
+        _, ends = self.ends()
+        now = int(time.time() * 1000)
+        low, high = ends[MARKET_TOPIC, 0]
+        if self.mk_next is None:
+            self.mk_since = now - MARKET_WINDOW_MS
+            tp = TopicPartition(MARKET_TOPIC, 0, self.mk_since)
+            at = self.consumer.offsets_for_times([tp], timeout=TIMEOUT)[0].offset
+            self.mk_next = at if at >= 0 else high
+        start = max(self.mk_next, low)
+        if high > start:
+            for m in self.read([TopicPartition(MARKET_TOPIC, 0, start)], ends):
+                v = json.loads(m.value())
+                p, code, t = v.get("payload") or {}, v.get("market"), v["received_at_ms"]
+                if code:
+                    old = self.mk.get(code)
+                    warning = bool((p.get("market_event") or {}).get("warning"))
+                    name = p.get("korean_name") or (old[3] if old else "")
+                    if old is None:
+                        self.mk[code] = [t, t, warning, name]
+                    elif t >= old[1]:
+                        self.mk[code] = [old[0], t, warning, name]
+                self.mk_next = m.offset() + 1
+        self.mk = {k: v for k, v in self.mk.items() if now - v[1] < 2 * MARKET_WINDOW_MS}
+        if self.mk:
+            latest = max(v[1] for v in self.mk.values())
+            out.add(
+                "upbit_market_listed",
+                sum(latest - v[1] < MARKET_GONE_MS for v in self.mk.values()),
+            )
+        for code, kind, what, at in market_changes(self.mk, self.mk_since, now):
+            out.add(
+                "upbit_market_change_info",
+                1,
+                market=code,
+                kind=kind,
+                what=what,
+                name=self.mk[code][3] or "-",
+                at=datetime.fromtimestamp(at / 1000, KST).strftime("%m-%d %H:%M"),
+            )
 
     def queries(self, out):
         """쿼리별로 시작한 배치와 끝낸 배치 번호. 끝낸 시각이 오래되면 멈춘 것이다."""

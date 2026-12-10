@@ -62,5 +62,5 @@ policies:
     # 같은 일반 경보는 하루에 1번(디스크처럼 오래 가는 경보가 매시간 다시 오지 않게, 09 M89). 긴급은 1시간
     repeat_interval: 24h
     routes:
-      - {receiver: general-event, object_matchers: [[alertname, "=~", "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"]], group_by: [alertname, type], repeat_interval: 24h}
+      - {receiver: general-event, object_matchers: [[alertname, "=~", "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨|마켓 목록 바뀜|공식 캔들 대사 건너뜀 확인"]], group_by: [alertname, type, market], repeat_interval: 24h}
       - {receiver: urgent, object_matchers: [[severity, "=", urgent]], group_by: [alertname, type], repeat_interval: 1h}

@@ -354,8 +354,8 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (37, 12)
-        )  # 12-06 HDFS 여유·대사 멈춤 일반 경보 2개, 12-08 화면 표 멈춤(T-028)
+            (len(rules), len(urgent)), (39, 12)
+        )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 
@@ -374,7 +374,10 @@ class NamesTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("disableResolveMessage: true", text)
-        events = "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"
+        events = (
+            "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"
+            "|마켓 목록 바뀜|공식 캔들 대사 건너뜀 확인"
+        )
         self.assertIn(f'"{events}"]], group_by', text)
         rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
             encoding="utf-8"
@@ -432,3 +435,79 @@ class NamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(ex is None, "confluent-kafka 없음")
+class MarketChangeTest(unittest.TestCase):
+    """업비트 마켓 목록이 바뀐 것을 알림용 지표로(BLUR 폐지·CPOOL→CLEAR 이름 변경 실측 모양)."""
+
+    H = 3_600_000
+    SINCE = 0
+    NOW = 30 * H
+
+    def kinds(self, seen):
+        return {m: (k, t) for m, k, t, _ in ex.market_changes(seen, self.SINCE, self.NOW)}
+
+    def test_removed_after_warning_is_delisted(self):
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-BLUR": [0, 20 * self.H, True, "블러"],
+        }
+        self.assertEqual(self.kinds(seen), {"KRW-BLUR": ("delisted", "상장폐지(유의 종목이었음)")})
+
+    def test_same_korean_name_appearing_is_rename(self):
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-CPOOL": [0, 20 * self.H, False, "클리어풀"],
+            "KRW-CLEAR": [21 * self.H, self.NOW, False, "클리어풀"],
+        }
+        self.assertEqual(self.kinds(seen), {"KRW-CPOOL": ("renamed", "이름 변경 → KRW-CLEAR")})
+
+    def test_removed_without_warning_is_unknown(self):
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-X": [0, 20 * self.H, False, "엑스"],
+        }
+        self.assertEqual(self.kinds(seen)["KRW-X"][0], "removed")
+
+    def test_new_market_after_window_start_is_listed(self):
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-NEW": [25 * self.H, self.NOW, False, "새"],
+        }
+        self.assertEqual(self.kinds(seen), {"KRW-NEW": ("listed", "새로 상장")})
+
+    def test_markets_seen_from_window_start_are_not_new(self):
+        # exporter가 막 켜져 24시간 전부터 읽은 마켓은 '새로 상장'이 아니다
+        seen = {"KRW-BTC": [60_000, self.NOW, False, "비트코인"]}
+        self.assertEqual(self.kinds(seen), {})
+
+    def test_one_or_two_missed_polls_are_not_removed(self):
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-ETH": [0, self.NOW - 600_000, True, "이더"],
+        }
+        self.assertEqual(self.kinds(seen), {})
+
+    def test_changes_older_than_a_day_are_not_reported(self):
+        seen = {"KRW-BTC": [0, self.NOW, False, "비트코인"], "KRW-OLD": [0, 2 * self.H, True, "옛"]}
+        self.assertEqual(self.kinds(seen), {})
+
+    def test_empty_is_nothing(self):
+        self.assertEqual(ex.market_changes({}, 0, self.NOW), [])
+
+
+class MarketAlertRuleTest(unittest.TestCase):
+    """마켓 목록 바뀜·대사 건너뜀 경보가 규칙에 있고 해결 메시지 없는 이벤트로 간다."""
+
+    def test_rules_and_event_route(self):
+        alerting = ROOT / "docker/monitor/grafana/provisioning/alerting"
+        rules = (alerting / "rules.yml").read_text(encoding="utf-8")
+        notify = (alerting / "notify.yml").read_text(encoding="utf-8")
+        for title, expr in (
+            ("마켓 목록 바뀜", "upbit_market_change_info"),
+            ("공식 캔들 대사 건너뜀 확인", "upbit_recon_skipped_warn"),
+        ):
+            self.assertIn(f'title: "{title}"', rules)
+            self.assertIn(expr, rules)
+            self.assertIn(title, notify)
