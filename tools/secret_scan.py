@@ -81,12 +81,24 @@ def _git(*args: str, data: bytes | None = None) -> bytes:
 
 
 def history_objects(rev: str = "--all") -> dict[str, str]:
-    """기록에 있었던 모든 blob → 처음 본 경로."""
+    """기록에 있었던 모든 blob과 지금 스테이징된 blob → 경로.
+
+    스테이징된 것도 봐야 커밋되기 전에 잡는다(12-10 이 도구 자체가 커밋 뒤에야 걸림, 13 C-064).
+    """
     paths: dict[str, str] = {}
-    for line in _git("rev-list", "--objects", rev).decode("utf-8", "replace").splitlines():
+    try:
+        listed = _git("rev-list", "--objects", rev).decode("utf-8", "replace")
+    except subprocess.CalledProcessError:  # 커밋이 하나도 없는 저장소
+        listed = ""
+    for line in listed.splitlines():
         sha, _, path = line.partition(" ")
         if path:
             paths.setdefault(sha, path)
+    for line in _git("ls-files", "-s").decode("utf-8", "replace").splitlines():
+        meta, _, path = line.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and path:
+            paths.setdefault(parts[1], path)
     return paths
 
 

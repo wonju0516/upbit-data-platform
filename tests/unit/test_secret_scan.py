@@ -122,6 +122,21 @@ class HistoryTest(unittest.TestCase):
         # 이유 없는 허용은 무효
         self.assertEqual(len([e for e in unexplained if "비밀번호 대입" in e]), 2, unexplained)
 
+    def test_staged_secret_caught_before_commit(self):
+        d, run = self._repo()
+        Path(d, "app.py").write_text("print(1)\n")
+        run("git", "add", "app.py")
+        run("git", "commit", "-qm", "a")
+        Path(d, "db.yml").write_text("dsn: postgresql://u:" + "Real" + "Pass123@h/x\n")
+        run("git", "add", "db.yml")
+        cwd = os.getcwd()
+        try:
+            os.chdir(d)
+            errors = ss.scan()
+        finally:
+            os.chdir(cwd)
+        self.assertTrue(any("db.yml 1줄 — 접속 주소 안 비밀번호" in e for e in errors), errors)
+
     def test_clean_history_passes(self):
         d, run = self._repo()
         Path(d, "app.py").write_text("print(1)\n")
