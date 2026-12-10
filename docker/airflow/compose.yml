@@ -54,6 +54,8 @@ services:
     mem_limit: 1g
   scheduler:
     <<: *common
+    # 실패 알림 웹훅: Grafana와 같은 노트북 값 파일(DISCORD_WEBHOOK_GENERAL). 스케줄러만 받음(14 T-034)
+    env_file: [./secrets/runtime.env, /opt/upbit/webhook.conf]
     command: scheduler
     mem_limit: 1280m
   dag-processor:

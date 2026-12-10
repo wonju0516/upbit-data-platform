@@ -66,6 +66,40 @@ class DailyPlanTest(unittest.TestCase):
         self.assertIn("2026-12-02 / gold", msg)
         self.assertNotIn("secret-value", msg)
 
+    def test_webhook_env_first_then_connection_else_clear_error(self):
+        class Conn:
+            password = "https://example.invalid/conn"
+
+        def conn(_name):
+            return Conn()
+
+        def missing(_name):
+            raise LookupError("The conn_id `discord_general` isn't defined")
+
+        env = {"DISCORD_WEBHOOK_GENERAL": "https://example.invalid/env"}
+        self.assertEqual(dc.discord_webhook(env, conn), "https://example.invalid/env")
+        self.assertEqual(dc.discord_webhook({}, conn), "https://example.invalid/conn")
+        self.assertEqual(dc.discord_webhook({"DISCORD_WEBHOOK_GENERAL": "  "}, conn), Conn.password)
+        # 12-07~12-10 상태: 환경 변수도 Connection도 없음 → 숨기지 않고 설정 없음으로 실패
+        with self.assertRaisesRegex(RuntimeError, "설정 없음"):
+            dc.discord_webhook({}, missing)
+        with self.assertRaisesRegex(RuntimeError, "설정 없음"):
+            dc.discord_webhook({}, None)
+
+    def test_failure_request_sets_own_user_agent(self):
+        # 파이썬 기본 User-Agent(Python-urllib)는 Discord가 403으로 막음(12-10 실측, 14 T-034)
+        req = dc.failure_request("https://example.invalid/x", "일일 배치 실패")
+        ua = req.get_header("User-agent")
+        self.assertTrue(ua and not ua.startswith("Python-urllib"), ua)
+        self.assertEqual(req.get_method(), "POST")
+        self.assertEqual(json.loads(req.data)["content"], "일일 배치 실패")
+
+    def test_scheduler_gets_webhook_env_file(self):
+        text = (ROOT / "docker/airflow/compose.yml").read_text(encoding="utf-8")
+        block = text.split("  scheduler:", 1)[1].split("\n  dag-processor:", 1)[0]
+        self.assertIn("/opt/upbit/webhook" + ".conf", block)
+        self.assertIn("./secrets/runtime.env", block)
+
     def test_cleanup_runs_even_if_checks_fail_others_need_success(self):
         # 정리 작업(Gold 합치기·VACUUM)만 앞 검사 결과와 상관없이 돌고 검사는 앞이 성공해야 돈다
         for job in ("compact_gold", "vacuum_daily"):

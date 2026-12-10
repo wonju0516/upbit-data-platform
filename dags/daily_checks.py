@@ -1,12 +1,15 @@
 """노트북 Airflow 일일 배치. 순서·날짜·명령 함수는 Airflow 없이도 import할 수 있다.
 
 upbit_batch SSH Connection은 전용 제한 키와 PC host key를 사용한다. DAG는 처음 일시 정지한다.
-Discord 일반 채널 웹훅은 discord_general Connection password에만 둔다.
+Discord 일반 채널 웹훅은 환경 변수 DISCORD_WEBHOOK_GENERAL(노트북 Grafana와 같은 값 파일을
+스케줄러 env_file로 받음)에서 먼저 찾고, 없으면 discord_general Connection password를 쓴다.
+12-07~12-10 실패 알림이 Connection이 없어 한 번도 안 갔다(14 T-034).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -77,6 +80,37 @@ class BatchRetryable(RuntimeError):
     """감시 실패·잠금·메모리 한도 등 인프라로 못 돈 것(2·3·4). 잠시 뒤 다시 돌린다(T-026)."""
 
 
+def discord_webhook(environ=None, get_connection=None) -> str:
+    """실패 알림 웹훅. 환경 변수 → Airflow Connection 순서. 둘 다 없으면 분명히 실패한다."""
+    environ = os.environ if environ is None else environ
+    url = (environ.get("DISCORD_WEBHOOK_GENERAL") or "").strip()
+    if url:
+        return url
+    if get_connection is not None:
+        try:
+            url = (get_connection("discord_general").password or "").strip()
+        except Exception:  # Connection 없음(AirflowNotFoundException 등)
+            url = ""
+        if url:
+            return url
+    raise RuntimeError(
+        "Discord 실패 알림 설정 없음: DISCORD_WEBHOOK_GENERAL 또는 discord_general Connection"
+    )
+
+
+def failure_request(url: str, message: str) -> urllib.request.Request:
+    """Discord 웹훅 요청. 기본 User-Agent는 Discord가 403으로 막아(12-10 실측) 직접 붙인다."""
+    return urllib.request.Request(
+        url,
+        data=json.dumps({"content": message}, ensure_ascii=False).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "upbit-data-platform-airflow/1.0",
+        },
+        method="POST",
+    )
+
+
 def execute_channel(channel, job: str, day: str) -> None:
     """SSH 출력·종료 처리를 Airflow 없이 시험한다. 어떤 실패에도 채널을 닫는다."""
     try:
@@ -112,13 +146,8 @@ else:
     import pendulum
 
     def notify_failure(context):
-        hook = BaseHook.get_connection("discord_general").password
-        req = urllib.request.Request(
-            hook,
-            data=json.dumps({"content": failure_message(context)}, ensure_ascii=False).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        hook = discord_webhook(get_connection=BaseHook.get_connection)
+        req = failure_request(hook, failure_message(context))
         # 웹훅 URL·응답 본문은 로그에 내보내지 않는다.
         try:
             with urllib.request.urlopen(req, timeout=10):
