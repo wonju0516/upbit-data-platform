@@ -493,6 +493,19 @@ class MarketChangeTest(unittest.TestCase):
         seen = {"KRW-BTC": [0, self.NOW, False, "비트코인"], "KRW-OLD": [0, 2 * self.H, True, "옛"]}
         self.assertEqual(self.kinds(seen), {})
 
+    def test_change_labels_go_into_metric_line(self):
+        # 라벨 이름이 Out.add의 인자(name)와 겹치면 지표 전체가 못 나간다(12-10 배포 때 실제로 남)
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-BLUR": [0, 20 * self.H, True, "블러"],
+        }
+        out = ex.Out()
+        for labels in ex.market_change_labels(seen, self.SINCE, self.NOW):
+            out.add("upbit_market_change_info", 1, **labels)
+        line = [x for x in out.lines if not x.startswith("#")][0]
+        self.assertIn('market="KRW-BLUR"', line)
+        self.assertIn('korean="블러"', line)
+
     def test_empty_is_nothing(self):
         self.assertEqual(ex.market_changes({}, 0, self.NOW), [])
 

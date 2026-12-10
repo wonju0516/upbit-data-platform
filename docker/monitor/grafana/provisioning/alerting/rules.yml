@@ -279,7 +279,7 @@ groups:
         execErrState: Error
         for: 0s
         labels: {severity: general}
-        annotations: {summary: "{{ $labels.market }}({{ $labels.name }}) {{ $labels.what }}", value: "업비트 마켓 목록에서 {{ $labels.at }}에 확인", impact: "수집 구독과 화면 마켓 목록은 자동으로 따라갑니다(목록에서 빠진 마켓은 15분 뒤 화면에서 빠짐)", action: "이유 모름이면 업비트 공지사항을 확인하세요. 상장폐지·이름 변경·새 상장은 할 일 없음"}
+        annotations: {summary: "{{ $labels.market }}({{ $labels.korean }}) {{ $labels.what }}", value: "업비트 마켓 목록에서 {{ $labels.at }}에 확인", impact: "수집 구독과 화면 마켓 목록은 자동으로 따라갑니다(목록에서 빠진 마켓은 15분 뒤 화면에서 빠짐)", action: "이유 모름이면 업비트 공지사항을 확인하세요. 상장폐지·이름 변경·새 상장은 할 일 없음"}
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_market_change_info"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}

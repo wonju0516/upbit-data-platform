@@ -111,6 +111,20 @@ def market_changes(seen, since_ms, now_ms):
     return out
 
 
+def market_change_labels(seen, since_ms, now_ms):
+    """경보 라벨. 'name'은 Out.add의 인자 이름이라 한글 이름은 korean으로 둔다."""
+    return [
+        {
+            "market": code,
+            "kind": kind,
+            "what": what,
+            "korean": seen[code][3] or "-",
+            "at": datetime.fromtimestamp(at / 1000, KST).strftime("%m-%d %H:%M"),
+        }
+        for code, kind, what, at in market_changes(seen, since_ms, now_ms)
+    ]
+
+
 def fetch(url):
     with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
         return r.read()
@@ -556,16 +570,8 @@ class Exporter:
                 "upbit_market_listed",
                 sum(latest - v[1] < MARKET_GONE_MS for v in self.mk.values()),
             )
-        for code, kind, what, at in market_changes(self.mk, self.mk_since, now):
-            out.add(
-                "upbit_market_change_info",
-                1,
-                market=code,
-                kind=kind,
-                what=what,
-                name=self.mk[code][3] or "-",
-                at=datetime.fromtimestamp(at / 1000, KST).strftime("%m-%d %H:%M"),
-            )
+        for labels in market_change_labels(self.mk, self.mk_since, now):
+            out.add("upbit_market_change_info", 1, **labels)
 
     def queries(self, out):
         """쿼리별로 시작한 배치와 끝낸 배치 번호. 끝낸 시각이 오래되면 멈춘 것이다."""
