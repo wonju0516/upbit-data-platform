@@ -20,9 +20,10 @@ from datetime import date, datetime, timedelta, timezone
 
 UTC = timezone.utc
 KEEP_DAYS = 30
-# 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 이만큼 앞에서 끝난 마켓은 업비트 목록에서 빠진 것
+# 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 15분(3번) 넘게 안 보인 마켓은
+# 업비트 목록에서 빠진 것
 # (상장폐지·이름 변경 전 옛 코드). 대사(recon_candles.REMOVED_AFTER)와 같은 값
-REMOVED_AFTER = 3600
+REMOVED_AFTER = 900
 CANDLE = (
     "market", "minute_start", "open", "high", "low", "close", "volume", "notional",
     "trade_count", "is_filled", "has_gap", "revision", "buy_volume",

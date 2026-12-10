@@ -127,7 +127,7 @@ class ListedTest(unittest.TestCase):
         self.assertEqual(ss.listed_markets(last), {"KRW-BTC", "KRW-CLEAR"})
 
     def test_one_or_two_late_polls_keep_market(self):
-        last = {"KRW-BTC": 10_000, "KRW-ETH": 10_000 - 900}
+        last = {"KRW-BTC": 10_000, "KRW-ETH": 10_000 - 600}
         self.assertEqual(ss.listed_markets(last), {"KRW-BTC", "KRW-ETH"})
 
     def test_empty_status_means_unknown_not_all_removed(self):
