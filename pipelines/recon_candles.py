@@ -5,6 +5,10 @@
 rounded는 OHLC가 같고 거래량만 비율 1e-15 이하로 다른 분으로, 일치에 넣지 않고 원인 분류로만 센다.
 그 마켓의 그 분에 공백(has_gap)이 기록돼 있으면 gap_missing으로 따로 센다.
 일치율은 마켓 × 1시간 칸으로도 본다(09 9-2절 P2).
+코드 이름 변경(예: 12-09 KRW-CPOOL→KRW-CLEAR): 업비트는 새 코드로 그날 전체 캔들을 주고
+우리는 같은 시간을 옛 코드로 가진다. 옛 코드(공식 조회 404)의 우리 캔들이 새 코드 공식 캔들과
+겹치는 분에서 모두 일치하고, 그런 새 코드가 하나뿐이며, 겹침이 MIN_RENAME_OVERLAP분 이상일
+때만 옛 코드 분을 새 코드로 이어 본다(14 T-033).
 """
 
 import argparse
@@ -29,6 +33,7 @@ TINY = Decimal("1e-8")
 RELATIVE = Decimal("1e-15")
 KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "only_ours")
 SETTLE = 900  # 오늘을 볼 때 최근 15분은 아직 만드는 중이라 뺀다
+MIN_RENAME_OVERLAP = 10  # 이름 변경으로 볼 최소 겹침 분(우연히 같은 짧은 구간을 막음)
 
 
 def epoch(day):
@@ -103,6 +108,39 @@ def judge(mine, off, gap_minutes, t0):
     return hours, bad
 
 
+def find_renames(ours, offs, skipped):
+    """{옛 코드: (새 코드, 겹친 분)}. ours는 {마켓: {분: OHLCV}}, offs는 {마켓: 공식 또는 None}.
+
+    옛 코드의 우리 분 중 새 코드 공식에 있고 새 코드로는 우리에게 없는 분을 겹침으로 본다.
+    겹침이 MIN_RENAME_OVERLAP 미만, 한 분이라도 다름, 후보가 둘 이상이면 이름 변경으로 보지 않는다.
+    """
+    out = {}
+    for old in skipped:
+        mine = ours.get(old) or {}
+        found = []
+        for new, off in offs.items():
+            if off is None or new == old:
+                continue
+            have = ours.get(new) or {}
+            shared = [t for t in mine if t in off and t not in have]
+            if len(shared) < MIN_RENAME_OVERLAP:
+                continue
+            if all(compare(mine[t], off[t]) == "match" for t in shared):
+                found.append((new, len(shared)))
+        if len(found) == 1:
+            out[old] = found[0]
+    return out
+
+
+def apply_renames(ours, gap_of, renames):
+    """옛 코드 분을 새 코드로 옮긴다. 새 코드에 이미 있는 분은 그대로 둔다(새 코드 우선)."""
+    for old, (new, _) in renames.items():
+        merged = dict(ours.get(old, {}))
+        merged.update(ours.get(new, {}))
+        ours[new] = merged
+        gap_of[new] = gap_of[new] | gap_of[old]
+
+
 def result_code(result):
     """기존 OHLCV 판정의 불일치를 실행 실패로 전달한다. 공백 누락은 별도 보고한다."""
     return 1 if result["mismatches"] else 0
@@ -163,12 +201,21 @@ def main():
     for m in {r["m"] for r in gaps}:
         hours[(m - t0) // 3600]["gap_minutes"] += 1
     cells = []  # 마켓 × 1시간: [마켓, 시간, 일치, 판정한 분]
-    skipped, bad = [], []
+    bad = []
     markets = sorted(m for m in markets | ours.keys() if m.startswith("KRW-"))
+    offs = {}
     for i, market in enumerate(markets):
-        off = official(market, t0, t1, a.pause)
+        offs[market] = official(market, t0, t1, a.pause)
+        if i % 50 == 49:
+            print(f"{a.date} 공식 조회 {i + 1}/{len(markets)}", flush=True)
+    skipped = [m for m in markets if offs[m] is None]
+    renames = find_renames(ours, offs, skipped)
+    apply_renames(ours, gap_of, renames)
+    for old, (new, n) in renames.items():
+        print(f"[recon] 이름 변경 {old} → {new}: 겹친 {n}분 모두 일치", flush=True)
+    for i, market in enumerate(markets):
+        off = offs[market]
         if off is None:
-            skipped.append(market)
             continue
         counts, wrong = judge(ours.get(market, {}), off, gap_of[market], t0)
         for h, c in counts.items():
@@ -190,6 +237,7 @@ def main():
         "checked_at": int(time.time()),
         "markets": len(markets) - len(skipped),
         "skipped": skipped,
+        "renames": [[old, new, n] for old, (new, n) in sorted(renames.items())],
         "hours": {str(h): v for h, v in sorted(hours.items())},
         "mismatches": len(bad),
         "market_hours": len(cells),

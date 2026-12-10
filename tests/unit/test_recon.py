@@ -1,5 +1,6 @@
 import sys
 import unittest
+from collections import defaultdict
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -90,3 +91,63 @@ class ExitCodeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenameTest(unittest.TestCase):
+    """코드 이름 변경(12-09 KRW-CPOOL→KRW-CLEAR, 14 T-033)."""
+
+    @staticmethod
+    def candles(n, start=0, price="22"):
+        p = D(price)
+        return {start + 60 * i: (p, p, p, p, D("1")) for i in range(n)}
+
+    def test_old_code_minutes_all_match_new_code(self):
+        old = self.candles(12)
+        offs = {"KRW-CLEAR": dict(old), "KRW-CPOOL": None, "KRW-BTC": self.candles(12, price="9")}
+        ours = {"KRW-CPOOL": old, "KRW-BTC": self.candles(12, price="9")}
+        self.assertEqual(
+            rc.find_renames(ours, offs, ["KRW-CPOOL"]), {"KRW-CPOOL": ("KRW-CLEAR", 12)}
+        )
+
+    def test_one_different_minute_is_not_a_rename(self):
+        old = self.candles(12)
+        off = dict(old)
+        t = next(iter(off))
+        off[t] = (D("23"),) + off[t][1:]
+        offs = {"KRW-CLEAR": off, "KRW-CPOOL": None}
+        self.assertEqual(rc.find_renames({"KRW-CPOOL": old}, offs, ["KRW-CPOOL"]), {})
+
+    def test_short_overlap_is_not_a_rename(self):
+        old = self.candles(rc.MIN_RENAME_OVERLAP - 1)
+        offs = {"KRW-CLEAR": dict(old), "KRW-CPOOL": None}
+        self.assertEqual(rc.find_renames({"KRW-CPOOL": old}, offs, ["KRW-CPOOL"]), {})
+
+    def test_two_candidates_is_not_a_rename(self):
+        old = self.candles(12)
+        offs = {"KRW-A": dict(old), "KRW-B": dict(old), "KRW-CPOOL": None}
+        self.assertEqual(rc.find_renames({"KRW-CPOOL": old}, offs, ["KRW-CPOOL"]), {})
+
+    def test_apply_then_judge_has_no_missing(self):
+        old = self.candles(12)
+        later = self.candles(5, start=60 * 100)
+        off = {**old, **later}
+        ours = {"KRW-CPOOL": dict(old), "KRW-CLEAR": dict(later)}
+        gap_of = defaultdict(set)
+        before, bad_before = rc.judge(ours["KRW-CLEAR"], off, set(), 0)
+        self.assertEqual(sum(h["missing"] for h in before.values()), 12)
+        renames = rc.find_renames(ours, {"KRW-CLEAR": off, "KRW-CPOOL": None}, ["KRW-CPOOL"])
+        rc.apply_renames(ours, gap_of, renames)
+        after, bad_after = rc.judge(ours["KRW-CLEAR"], off, gap_of["KRW-CLEAR"], 0)
+        self.assertEqual(sum(h["match"] for h in after.values()), 17)
+        self.assertEqual(bad_after, [])
+
+    def test_old_minutes_without_official_are_only_ours(self):
+        # 옛 코드 분 중 새 코드 공식에 없는 분은 숨기지 않고 only_ours로 센다
+        old = self.candles(12)
+        extra = {60 * 500: old[0]}
+        ours = {"KRW-CPOOL": {**old, **extra}}
+        offs = {"KRW-CLEAR": dict(old), "KRW-CPOOL": None}
+        gap_of = defaultdict(set)
+        rc.apply_renames(ours, gap_of, rc.find_renames(ours, offs, ["KRW-CPOOL"]))
+        _, bad = rc.judge(ours["KRW-CLEAR"], offs["KRW-CLEAR"], set(), 0)
+        self.assertEqual(bad, [[60 * 500, "only_ours"]])
