@@ -135,6 +135,27 @@ class PreCommitTest(unittest.TestCase):
         self.assertTrue(pcc.check_path("notes/sample.parquet"))
         self.assertEqual(pcc.check_path("tools/ledger.py"), [])
 
+    def test_secret_file_names(self):
+        # 이름만으로 막아야 하는 비밀값 파일과 백업본(내용 검사에 안 걸림, 13 C-063)
+        bad = [
+            "docker/serve/serve.env",
+            "serve.env.bak",
+            "app.env.local",
+            "webhook.conf",
+            "ops/webhook.conf.bak-20261210",
+            "certs/server.pem",
+            "tls/server.key",
+            "keys/id_" + "rsa",
+            "keys/id_" + "ed25519",
+        ]
+        for path in bad:
+            with self.subTest(path=path):
+                self.assertTrue(pcc.check_path(path), path)
+        ok = [".env.example", "env/requirements.txt", "web/src/api.ts", "tools/keys.py"]
+        for path in ok:
+            with self.subTest(path=path):
+                self.assertEqual(pcc.check_path(path), [], path)
+
     def test_size_and_binary(self):
         self.assertTrue(pcc.check_content("big.txt", b"a" * (pcc.MAX_BYTES + 1)))
         self.assertTrue(pcc.check_content("x.bin", b"\0\1\2"))
