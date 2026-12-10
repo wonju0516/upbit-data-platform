@@ -51,6 +51,11 @@ export const api = {
   markets: () => get<Market[]>("/api/markets"),
   candles: (m: string, minutes = 120) =>
     get<Candle[]>(`/api/markets/${encodeURIComponent(m)}/candles?minutes=${minutes}`),
+  /** 5·15·30분봉 count개(1분 캔들을 서버가 묶음, 업비트 분봉과 같은 경계) */
+  bars: (m: string, interval: number, count = 120) =>
+    get<Candle[]>(
+      `/api/markets/${encodeURIComponent(m)}/candles?interval=${interval}&count=${count}`,
+    ),
   orderbook: (m: string, minutes = 60) =>
     get<OrderbookMinute[]>(`/api/markets/${encodeURIComponent(m)}/orderbook?minutes=${minutes}`),
   risk: (m: string, minutes = 120) =>

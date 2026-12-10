@@ -23,6 +23,10 @@ class FakeDb:
         self.calls.append((sql, params))
         if sql.startswith("SELECT 1 FROM serve_market_current"):
             return [{"?": 1}] if params[0] in self.known else []
+        if "date_bin(" in sql:
+            return [
+                {"minute_start": T, "open": Decimal("1"), "close": Decimal("2"), "is_filled": False}
+            ]
         if "FROM serve_candle_1m WHERE market" in sql:
             return [{"minute_start": T, "close": Decimal("140000000.5"), "volume": Decimal("1.25")}]
         if "FROM serve_recon_daily" in sql:
@@ -63,6 +67,23 @@ class ApiTest(unittest.TestCase):
         sql, params = self.db.calls[-1]
         self.assertEqual(params, ("KRW-BTC", "KRW-BTC", 30))
         self.assertIn("ORDER BY minute_start", sql)
+
+    def test_bigger_intervals_group_one_minute_candles(self):
+        r = self.c.get("/api/markets/KRW-BTC/candles?interval=5&count=3")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()[0]["close"], 2.0)
+        sql, params = self.db.calls[-1]
+        self.assertEqual(params, {"m": "KRW-BTC", "i": 5, "back": 10})  # 봉 경계부터 3개
+        self.assertIn("FILTER (WHERE NOT is_filled)", sql)  # 채운 분은 시가·고가·저가에서 뺌
+        self.assertIn("GROUP BY b ORDER BY b", sql)
+        r = self.c.get("/api/markets/KRW-BTC/candles?interval=30")
+        self.assertEqual(self.db.calls[-1][1]["back"], 30 * 119)  # 기본 120개
+
+    def test_interval_and_count_are_checked(self):
+        for q in ("interval=2", "interval=60", "interval=0", "count=0", "count=241", "interval=x"):
+            self.assertEqual(self.c.get(f"/api/markets/KRW-BTC/candles?{q}").status_code, 422, q)
+        self.assertEqual(self.db.calls, [])
+        self.assertEqual(self.c.get("/api/markets/KRW-NOPE/candles?interval=5").status_code, 404)
 
     def test_bad_market_is_rejected_before_db(self):
         for bad in ("BTC", "krw-btc", "KRW-BTC;DROP", "KRW-" + "A" * 30):

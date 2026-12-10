@@ -162,14 +162,50 @@ def recent(db: Db, table: str, cols: str, market: str, minutes: int) -> list[dic
     )
 
 
+INTERVALS = (1, 5, 15, 30)  # 분봉 크기(분). 업비트 분봉과 같은 UTC 경계(한국 시각도 같음)
+MAX_BARS = 240
+# 1분 캔들을 n분 봉으로 묶는다. 체결 없이 앞 종가로 채운 분(is_filled)은 시가·고가·저가에서 빼고
+# (업비트 분봉도 그 구간의 첫 체결이 시가), 봉 안이 모두 채운 분이면 그 종가 하나로 둔다.
+# 종가는 마지막 분의 종가(채운 분이면 곧 마지막 체결가). 첫 봉이 잘리지 않게 봉 경계부터 읽는다.
+BARS_SQL = (
+    "WITH last AS (SELECT max(minute_start) AS t FROM serve_candle_1m WHERE market = %(m)s),"
+    " m AS (SELECT date_bin(make_interval(mins => %(i)s), minute_start,"
+    "  timestamptz '2000-01-01 00:00:00+00') AS b, c.* FROM serve_candle_1m c, last"
+    "  WHERE c.market = %(m)s AND c.minute_start >= date_bin(make_interval(mins => %(i)s),"
+    "  last.t, timestamptz '2000-01-01 00:00:00+00') - make_interval(mins => %(back)s))"
+    " SELECT b AS minute_start,"
+    " coalesce((array_agg(open ORDER BY minute_start) FILTER (WHERE NOT is_filled))[1],"
+    "  (array_agg(close ORDER BY minute_start DESC))[1]) AS open,"
+    " coalesce(max(high) FILTER (WHERE NOT is_filled),"
+    "  (array_agg(close ORDER BY minute_start DESC))[1]) AS high,"
+    " coalesce(min(low) FILTER (WHERE NOT is_filled),"
+    "  (array_agg(close ORDER BY minute_start DESC))[1]) AS low,"
+    " (array_agg(close ORDER BY minute_start DESC))[1] AS close,"
+    " sum(volume) AS volume, sum(notional) AS notional, sum(trade_count) AS trade_count,"
+    " bool_and(is_filled) AS is_filled, bool_or(has_gap) AS has_gap"
+    " FROM m GROUP BY b ORDER BY b"
+)
+
+
 @app.get("/api/markets/{market}/candles")
 def candles(
     market: MarketId,
     db: DbDep,
     minutes: Annotated[int, Query(ge=1, le=MAX_MINUTES)] = 120,
+    interval: Annotated[int, Query(ge=1, le=30)] = 1,
+    count: Annotated[int, Query(ge=1, le=MAX_BARS)] = 120,
 ) -> list[dict]:
-    cols = "minute_start, open, high, low, close, volume, notional, trade_count, is_filled, has_gap"
-    return recent(db, "serve_candle_1m", cols, market, minutes)
+    """1분 캔들(마지막 분부터 minutes분), interval이 5·15·30이면 그 분봉 count개."""
+    if interval not in INTERVALS:
+        raise HTTPException(422, f"interval은 {INTERVALS} 중 하나")
+    if interval == 1:
+        cols = (
+            "minute_start, open, high, low, close, volume, notional,"
+            " trade_count, is_filled, has_gap"
+        )
+        return recent(db, "serve_candle_1m", cols, market, minutes)
+    known(db, market)
+    return clean(db.rows(BARS_SQL, {"m": market, "i": interval, "back": interval * (count - 1)}))
 
 
 @app.get("/api/markets/{market}/orderbook")

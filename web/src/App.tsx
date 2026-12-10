@@ -37,6 +37,8 @@ export type Shared = {
 const LEVEL = { ok: "정상", late: "늦음", stale: "멈춤" } as const;
 const LEVEL_CHIP = { ok: "gd", late: "wn", stale: "dn" } as const;
 const CRUMB = { overview: "개요", markets: "마켓", market: "마켓", settings: "설정" } as const;
+// 검색 단축키는 보는 기기에 맞춰 보여 준다(동작은 둘 다 됨)
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export default function App() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
@@ -65,11 +67,14 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    // ⌘K·Ctrl+K로 검색 칸
+    // ⌘K·Ctrl+K로 검색 칸, Esc로 빠져나오기
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         search.current?.focus();
+        search.current?.select();
+      } else if (e.key === "Escape" && document.activeElement === search.current) {
+        search.current?.blur();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -137,7 +142,7 @@ export default function App() {
             </div>
             <div className="brand-text">
               <b>업비트 KRW 시세</b>
-              <small>Gold 1분 캔들 · 개인 화면</small>
+              <small>개인용 시세 화면</small>
             </div>
             <button
               type="button"
@@ -163,7 +168,7 @@ export default function App() {
           {nav("settings", { page: "settings" }, "sliders", "설정")}
           <div className="usage" role="status">
             <div className="h">
-              <span>데이터 신선도</span>
+              <span>시세 수신</span>
               <span className={`chip ${LEVEL_CHIP[f.level]}`}>{LEVEL[f.level]}</span>
             </div>
             <div className="bar">
@@ -176,11 +181,9 @@ export default function App() {
               />
             </div>
             <small>
-              {latest ? `현재가 ${kst(latest).slice(-5)} · ${agoText(f.seconds)}` : "현재가 없음"}
-              <br />
-              확정 1분 캔들은 검증을 거쳐 약 5분 늦게 옵니다
-              <br />
-              수집·Kafka·대사 상태는 Grafana 보드에서
+              {latest
+                ? `마지막 시세 ${kst(latest).slice(-5)}, ${agoText(f.seconds)}`
+                : "아직 받은 시세가 없어요"}
             </small>
           </div>
         </aside>
@@ -214,25 +217,23 @@ export default function App() {
                 ref={search}
                 type="search"
                 aria-label="마켓 검색"
-                placeholder="마켓 검색 (이름 또는 코드)"
+                placeholder="마켓 이름이나 코드"
+                aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"}
               />
-              <span className="kbd">⌘K</span>
+              <kbd className="kbd" aria-hidden="true">
+                {MAC ? "⌘K" : "Ctrl K"}
+              </kbd>
             </form>
             <div className="sp" />
             <span className={`live${f.level === "ok" ? " ok" : ""}`} role="status">
               <span className="dot" />
               {agoText(f.seconds)}
             </span>
-            {onMarket ? (
+            {onMarket && (
               <button type="button" className="btn pri" onClick={() => toggleFav(onMarket)}>
                 <Icon name={isFav ? "x" : "plus"} size={16} />
                 {isFav ? "관심 빼기" : "관심 추가"}
               </button>
-            ) : (
-              <a className="btn pri" href={href({ page: "settings" })}>
-                <Icon name="plus" size={16} />
-                관심 추가
-              </a>
             )}
           </header>
 
@@ -245,8 +246,8 @@ export default function App() {
             {route.page === "market" && <MarketDetail {...shared} market={route.market} />}
             {route.page === "settings" && <SettingsPage {...shared} />}
             <footer className="foot">
-              투자 권유나 자동매매 도구가 아닙니다. 시세 데이터의 저작권은 두나무에 있고, 이 화면은
-              수집한 Gold 1분 캔들을 PostgreSQL로 복사한 값입니다(체결 시각 UTC 저장, 화면은 KST).
+              투자 권유가 아닙니다. 시세 데이터의 저작권은 두나무에 있습니다. 시각은 모두 한국
+              시각입니다.
             </footer>
           </main>
         </div>

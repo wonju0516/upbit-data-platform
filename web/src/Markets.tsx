@@ -102,8 +102,8 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
         <div>
           <h1>{filter === "fav" ? "관심 마켓" : "마켓"}</h1>
           <p className="sub">
-            행을 누르면 <b>분봉과 호가</b>를 볼 수 있어요. 막대는 전체 마켓 기준이라 비트코인이 가득
-            차요. 급변동 확률은 모델이 1분마다 내는 예측이고, 거래대금 상위 마켓만 있어요.
+            행을 누르면 분봉과 호가를 볼 수 있어요. 거래대금 막대는 전체 마켓의 최댓값 기준이고,
+            급변동 확률은 거래대금 상위 마켓에만 있어요.
           </p>
         </div>
       </div>
@@ -177,7 +177,7 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
             {SORTS.map(([v, label]) => (
               <option key={v} value={v}>
-                정렬 · {label}
+                정렬: {label}
               </option>
             ))}
           </select>
@@ -263,7 +263,7 @@ export function Markets(s: Shared & { q?: string; fav?: true }) {
         <div className="pager">
           <span className="mut">
             {shown.length}개 중{" "}
-            {shown.length ? `${p * PAGE + 1}–${Math.min(shown.length, (p + 1) * PAGE)}` : 0} ·{" "}
+            {shown.length ? `${p * PAGE + 1}~${Math.min(shown.length, (p + 1) * PAGE)}` : 0},{" "}
             {kst(lastMin)} 기준
           </span>
           <div className="pager-btns">

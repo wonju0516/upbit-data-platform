@@ -7,16 +7,23 @@ import { bookSentence, changePct, formatKrwShort, formatRisk } from "./market";
 import { AreaChart, Card, CardHead, Change, Coin, Flash, RiskChip, Seg, Star } from "./ui";
 import { usePoll } from "./usePoll";
 
-const SPANS = [
-  [60, "60분"],
-  [120, "120분"],
-  [240, "240분"],
+const UNITS = [
+  [1, "1분"],
+  [5, "5분"],
+  [15, "15분"],
+  [30, "30분"],
 ] as const;
+/** 어떤 봉이든 120개(1분봉 2시간, 30분봉 60시간) */
+const BARS = 120;
 
 export function MarketDetail(s: Shared & { market: string }) {
-  const [span, setSpan] = useState<(typeof SPANS)[number][0]>(120);
+  const [unit, setUnit] = useState<(typeof UNITS)[number][0]>(1);
   const every = s.settings.refreshSec * 1000;
-  const candles = usePoll(() => api.candles(s.market, span), `${s.market}/${span}`, every);
+  const candles = usePoll(
+    () => (unit === 1 ? api.candles(s.market, BARS) : api.bars(s.market, unit, BARS)),
+    `${s.market}/${unit}`,
+    every,
+  );
   const ob = usePoll(() => api.orderbook(s.market, 60), s.market, every);
   const risk = usePoll(() => api.risk(s.market, 120), s.market, every);
   const m = s.markets.find((x) => x.market === s.market);
@@ -39,14 +46,12 @@ export function MarketDetail(s: Shared & { market: string }) {
               {m?.korean_name ?? s.market}{" "}
               <Star on={fav} market={s.market} onToggle={() => s.toggleFav(s.market)} />
             </h1>
-            <p className="sub">
-              {s.market} · 확정 캔들 {kst(m?.last_minute)}
-              {ago != null && (
-                <>
-                  {" · "}
-                  <span className={f.level === "ok" ? "" : "late-text"}>{ago}분 전</span>
-                </>
-              )}
+            <p className="sub meta">
+              <span>{s.market}</span>
+              <span className={f.level === "ok" ? "" : "late-text"}>
+                확정 캔들 {kst(m?.last_minute)}
+                {ago != null && ` (${ago}분 전)`}
+              </span>
             </p>
           </div>
         </div>
@@ -63,13 +68,13 @@ export function MarketDetail(s: Shared & { market: string }) {
       {!m && !s.loading && <p className="error">목록에 없는 마켓입니다.</p>}
 
       <Card delay={0.05}>
-        <CardHead title="1분 캔들" sub="흐린 가로선은 체결이 없던 분이에요(앞 종가로 채움)">
-          <Seg label="차트 구간" value={span} options={SPANS} onChange={setSpan} />
+        <CardHead title={`${unit}분봉`}>
+          <Seg label="봉 단위" value={unit} options={UNITS} onChange={setUnit} />
         </CardHead>
         {candles.loading ? (
           <p className="empty">캔들을 불러오는 중…</p>
         ) : (
-          <CandleChart key={span} candles={candles.data ?? []} />
+          <CandleChart key={unit} candles={candles.data ?? []} unit={unit} />
         )}
         {candles.error && <p className="error">캔들 갱신 실패: {candles.error}</p>}
       </Card>
@@ -77,7 +82,7 @@ export function MarketDetail(s: Shared & { market: string }) {
       <Card delay={0.1}>
         <CardHead
           title="다음 5분 급변동 확률"
-          sub="모델이 1분마다 내는 예측이에요. 급변동은 5분 변동 폭이 평소 상위 20%에 드는 것"
+          sub="다음 5분 안에 평소보다 크게 움직일 확률이에요. 1분마다 새로 계산해요."
         >
           <RiskChip p={m?.risk_prob} />
         </CardHead>
@@ -96,8 +101,8 @@ export function MarketDetail(s: Shared & { market: string }) {
               digits={0}
             />
             <p className="mut">
-              최근 120분 · 마지막 예측 {kst(risk.data?.at(-1)?.minute_start)} 기준{" "}
-              {formatRisk(risk.data?.at(-1)?.prob)}. 투자 조언이 아니에요.
+              마지막 예측은 {kst(risk.data?.at(-1)?.minute_start)} 기준{" "}
+              {formatRisk(risk.data?.at(-1)?.prob)}입니다. 투자 조언이 아니에요.
             </p>
           </>
         )}
@@ -108,7 +113,7 @@ export function MarketDetail(s: Shared & { market: string }) {
         <Card delay={0.15}>
           <CardHead
             title="호가 스프레드"
-            sub="최근 60분 · 1분 평균(bps). 작을수록 사고팔기 쉬워요"
+            sub="최근 60분, 1분 평균(bps). 낮을수록 거래 비용이 적어요."
           />
           <AreaChart
             values={(ob.data ?? []).map((o) => o.spread_bps_avg)}
@@ -117,7 +122,10 @@ export function MarketDetail(s: Shared & { market: string }) {
           />
         </Card>
         <Card delay={0.2}>
-          <CardHead title="호가 불균형" sub="최근 60분 · 분 끝 값. 0보다 위면 매수 잔량이 많아요" />
+          <CardHead
+            title="호가 불균형"
+            sub="최근 60분, 각 분의 끝 값. 0보다 크면 매수 잔량이 더 많아요."
+          />
           <AreaChart
             values={(ob.data ?? []).map((o) => o.imbalance_close)}
             color="var(--c3)"
@@ -129,7 +137,7 @@ export function MarketDetail(s: Shared & { market: string }) {
 
       <div className="grid2 g-summary">
         <Card delay={0.26}>
-          <CardHead title="최근 분 요약" sub={`${s.market} · 마지막 분 기준`} />
+          <CardHead title="최근 분 요약" sub="마지막 분 기준" />
           {ob.loading ? (
             <p className="empty">호가 요약을 불러오는 중…</p>
           ) : !last ? (
@@ -158,7 +166,7 @@ export function MarketDetail(s: Shared & { market: string }) {
           )}
         </Card>
         <Card delay={0.32}>
-          <CardHead title="1~5호가 잔량" sub="매수와 매도 중 어느 쪽에 물량이 많은지 봐요" />
+          <CardHead title="1~5호가 잔량" sub="마지막 분 기준 매수·매도 잔량" />
           {bidShare == null || bid == null || ask == null ? (
             <p className="empty">잔량 값이 없습니다.</p>
           ) : (

@@ -24,7 +24,7 @@ const SPANS = [
   [240, "240분"],
 ] as const;
 const MIN_VALUE = 1e8; // 움직임 큰 마켓은 거래대금 1억원 이상만
-const LIVE = { ok: "Live", late: "늦음", stale: "멈춤" } as const;
+const LIVE = { ok: "실시간", late: "늦음", stale: "멈춤" } as const;
 const SHARE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "#a48bff"];
 const DAY = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
@@ -121,8 +121,9 @@ export function Overview(s: Shared) {
       <div className="head rise">
         <div>
           <h1>시장 개요</h1>
-          <p className="sub">
-            {DAY.format(new Date(s.now))} · {summary(b.up, b.down, warn)}
+          <p className="sub meta">
+            <span>{DAY.format(new Date(s.now))}</span>
+            <span>{summary(b.up, b.down, warn)}</span>
           </p>
         </div>
         <div className="head-actions">
@@ -142,7 +143,7 @@ export function Overview(s: Shared) {
           <div className="ch">
             <div>
               <div className="lbl">
-                {btc?.korean_name ?? "비트코인"} · {BTC}{" "}
+                {btc?.korean_name ?? "비트코인"} <span className="mut">{BTC}</span>{" "}
                 <span
                   className={`live${fr.level === "ok" ? " ok" : ""}`}
                   style={{ height: 24, fontSize: 11 }}
@@ -159,7 +160,7 @@ export function Overview(s: Shared) {
                 <Change pct={btc?.pct ?? null} style={{ height: 26, fontSize: 12.5 }} />
               </div>
               <div className="mut hero-sub">
-                최근 60분 · 거래대금 {formatKrwShort(btc?.notional_60m)}원 · 확정 캔들{" "}
+                최근 60분 거래대금 {formatKrwShort(btc?.notional_60m)}원, 확정 캔들{" "}
                 {kst(btc?.last_minute).slice(-5)}
               </div>
             </div>
@@ -208,7 +209,7 @@ export function Overview(s: Shared) {
           <article className="glass stat rise lift" style={{ "--d": ".29s" } as CSSProperties}>
             <div className="lbl">
               <Icon name="pulse" size={16} />
-              평균 스프레드 · BTC
+              BTC 평균 스프레드
             </div>
             <div className="stat-row">
               <span className="v">
@@ -230,7 +231,7 @@ export function Overview(s: Shared) {
         <Card delay={0.2}>
           <CardHead
             title="움직임이 큰 마켓"
-            sub="최근 60분, 첫 종가 대비 · 거래대금 1억원 이상만 보여요"
+            sub="최근 60분 첫 종가 대비, 거래대금 1억원 이상인 마켓"
           >
             <Seg
               label="정렬"
@@ -365,7 +366,7 @@ export function Overview(s: Shared) {
         <Card delay={0.3}>
           <CardHead
             title="호가 스프레드가 낮은 마켓"
-            sub="거래대금 상위 10개 중 · 1분 평균(bps). 작을수록 사고팔기 쉬워요 · 회색은 한 시간 전"
+            sub="거래대금 상위 10개의 1분 평균(bps). 회색 막대는 한 시간 전 값이에요."
           >
             <a className="btn sm" href={href({ page: "markets" })}>
               마켓 보기 <Icon name="arrow" size={14} />
@@ -411,9 +412,9 @@ export function Overview(s: Shared) {
                 <Icon name="star" size={20} />
               </div>
               <b>아직 없습니다</b>
-              <p className="mut">마켓 목록의 ☆를 누르면 여기에 모여요.</p>
+              <p className="mut">마켓 목록에서 별을 누르면 여기에 모여요.</p>
               <a className="btn pri" href={href({ page: "markets" })}>
-                마켓에서 고르기 <Icon name="arrow" size={16} />
+                마켓 목록 열기
               </a>
             </div>
           ) : (

@@ -6,8 +6,17 @@ const W = 1000;
 const H = 300;
 const VH = 60;
 
-/** 1분 캔들 + 거래량 막대 + 오른쪽 가격 눈금 + 올리면 그 분 값(시안 Nb-Detail). */
-export function CandleChart({ candles, height = H }: { candles: Candle[]; height?: number }) {
+/** n분 캔들 + 거래량 막대 + 오른쪽 가격 눈금 + 올리면 그 봉 값(시안 Nb-Detail). */
+export function CandleChart({
+  candles,
+  height = H,
+  unit = 1,
+}: {
+  candles: Candle[];
+  height?: number;
+  /** 봉 크기(분) */
+  unit?: number;
+}) {
   const [hover, setHover] = useState<number | null>(null);
   if (candles.length === 0) return <p className="empty">이 구간에 캔들이 없습니다.</p>;
   const range = priceRange(candles);
@@ -40,7 +49,7 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
             preserveAspectRatio="none"
             style={{ width: "100%", height, display: "block" }}
             role="img"
-            aria-label="1분 캔들 차트"
+            aria-label={`${unit}분 캔들 차트`}
           >
             {ticks.map((t) => (
               <line
@@ -153,6 +162,7 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
                 <dt>거래대금</dt>
                 <dd>{formatKrwShort(h.notional)}원</dd>
               </dl>
+              {unit > 1 && <small>{unit}분봉, 시작 시각 기준</small>}
               {h.is_filled && <small>체결 없음(앞 종가로 채움)</small>}
               {h.has_gap && <small>수집 공백 포함</small>}
             </div>
@@ -168,7 +178,7 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
       </div>
       <div className="mut x-axis">
         {xs.map((i, k) => (
-          <span key={k}>{kst(candles[i].minute_start).slice(k === 0 ? 0 : -5)}</span>
+          <span key={k}>{kst(candles[i].minute_start).slice(k === 0 || unit >= 15 ? 0 : -5)}</span>
         ))}
       </div>
       <div className="lgd">
@@ -182,7 +192,7 @@ export function CandleChart({ candles, height = H }: { candles: Candle[]; height
         </span>
         <span>
           <i style={{ background: "var(--muted)", borderRadius: 2, height: 2, width: 10 }} />
-          체결 없는 분
+          {unit === 1 ? "체결 없는 분" : "체결 없는 봉"}
         </span>
       </div>
     </div>

@@ -66,8 +66,8 @@ export function SettingsPage(s: Shared) {
         >
           <div className="tone-grid" role="radiogroup" aria-label="가격 변동 색">
             {/* 보기 칩은 지금 설정과 상관없이 그 선택지의 색(고정 색)으로 보여 준다 */}
-            {tone("kr", "붉은색 상승 · 푸른색 하락", "한국식")}
-            {tone("us", "푸른색 상승 · 붉은색 하락", "반대로")}
+            {tone("kr", "붉은색 상승, 푸른색 하락", "한국식")}
+            {tone("us", "푸른색 상승, 붉은색 하락", "반대로")}
           </div>
         </Row>
         <Row title="포인트 색" note="선택한 탭과 버튼, 차트 강조에만 써요." delay={0.17}>
