@@ -117,3 +117,27 @@ class SchemaAlterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ListedTest(unittest.TestCase):
+    """화면 마켓 목록에서 업비트 목록에서 빠진 마켓(폐지·옛 이름)을 뺀다(14 T-035)."""
+
+    def test_markets_missing_from_recent_list_are_dropped(self):
+        last = {"KRW-BTC": 10_000, "KRW-CLEAR": 9_900, "KRW-CPOOL": 10_000 - 5_000}
+        self.assertEqual(ss.listed_markets(last), {"KRW-BTC", "KRW-CLEAR"})
+
+    def test_one_or_two_late_polls_keep_market(self):
+        last = {"KRW-BTC": 10_000, "KRW-ETH": 10_000 - 900}
+        self.assertEqual(ss.listed_markets(last), {"KRW-BTC", "KRW-ETH"})
+
+    def test_empty_status_means_unknown_not_all_removed(self):
+        self.assertIsNone(ss.listed_markets({}))
+
+    def test_keep_rows_filters_and_unknown_keeps_all(self):
+        rows = [("KRW-BTC", "비트코인"), ("KRW-BLUR", "블러")]
+        self.assertEqual(ss.keep_listed(rows, {"KRW-BTC"}), [("KRW-BTC", "비트코인")])
+        self.assertEqual(ss.keep_listed(rows, None), rows)
+
+    def test_delete_sql_only_market_table(self):
+        self.assertIn("market <> ALL(%s)", ss.unlisted_delete_sql())
+        self.assertTrue(ss.unlisted_delete_sql().startswith("DELETE FROM serve_market_current"))

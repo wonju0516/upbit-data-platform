@@ -20,6 +20,9 @@ from datetime import date, datetime, timedelta, timezone
 
 UTC = timezone.utc
 KEEP_DAYS = 30
+# 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 이만큼 앞에서 끝난 마켓은 업비트 목록에서 빠진 것
+# (상장폐지·이름 변경 전 옛 코드). 대사(recon_candles.REMOVED_AFTER)와 같은 값
+REMOVED_AFTER = 3600
 CANDLE = (
     "market", "minute_start", "open", "high", "low", "close", "volume", "notional",
     "trade_count", "is_filled", "has_gap", "revision", "buy_volume",
@@ -99,6 +102,26 @@ def recon_rows(folder: str) -> list[tuple]:
     return rows
 
 
+def listed_markets(last: dict) -> set | None:
+    """{마켓: 마지막으로 목록에서 본 epoch초}에서 지금 업비트 목록에 있는 마켓.
+
+    기록이 없으면 None(모름).
+    """
+    if not last:
+        return None
+    latest = max(last.values())
+    return {m for m, t in last.items() if latest - t < REMOVED_AFTER}
+
+
+def keep_listed(rows: list, listed: set | None) -> list:
+    """마켓 행(첫 칸 market)에서 목록에 있는 것만. 모르면(None) 그대로 둔다(전부 지우지 않게)."""
+    return rows if listed is None else [r for r in rows if r[0] in listed]
+
+
+def unlisted_delete_sql() -> str:
+    return "DELETE FROM serve_market_current WHERE market <> ALL(%s)"
+
+
 def as_utc(row) -> tuple:
     """Spark가 돌려준 시각(세션 UTC, 시간대 없음)에 UTC를 붙인다(안 붙이면 DB 시간대로 읽힘)."""
     return tuple(
@@ -125,15 +148,31 @@ def sync_once(spark, conn, lake: str, lo: datetime, hi: datetime, recon: str) ->
         return [as_utc(r) for r in df.select(*cols).collect()]
 
     m = spark.read.format("delta").load(f"{lake}/delta/gold/dim_market").where("is_current")
+    # dim_market은 목록에서 빠진 마켓을 닫지 않아(11 G-005) Silver 최근 목록으로 거른다(14 T-035)
+    today = datetime.now(UTC).date()
+    st = (
+        spark.read.format("delta")
+        .load(f"{lake}/delta/silver/silver_market_status")
+        .where(F.col("event_date") >= F.lit(today - timedelta(days=2)))
+        .groupBy("market")
+        .agg(F.unix_seconds(F.max("polled_at")).alias("last"))
+        .collect()
+    )
+    listed = listed_markets({r["market"]: r["last"] for r in st})
     rows = {
         "serve_candle_1m": recent("fact_candle_1m", CANDLE),
         "serve_orderbook_1m": recent("fact_orderbook_1m", ORDERBOOK),
-        "serve_market_current": [as_utc(r) for r in m.select(*MARKET).collect()],
+        "serve_market_current": keep_listed(
+            [as_utc(r) for r in m.select(*MARKET).collect()], listed
+        ),
         "serve_recon_daily": recon_rows(recon) if recon else [],
     }
     out = {t: push(conn, t, r) for t, r in rows.items()}
     cut = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
     with conn.cursor() as cur:
+        if listed:
+            cur.execute(unlisted_delete_sql(), (sorted(listed),))
+            out["unlisted_removed"] = cur.rowcount
         for t in ("serve_candle_1m", "serve_orderbook_1m"):
             cur.execute(prune_sql(t), (cut,))
             out[f"pruned_{t}"] = cur.rowcount
