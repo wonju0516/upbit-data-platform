@@ -21,6 +21,9 @@ _private/
 !.env.example
 *.pem
 *.key
+secrets/
+*.bak
+*.bak-*
 
 # Python
 __pycache__/

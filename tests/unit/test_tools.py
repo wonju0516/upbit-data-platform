@@ -147,6 +147,7 @@ class PreCommitTest(unittest.TestCase):
             "tls/server.key",
             "keys/id_" + "rsa",
             "keys/id_" + "ed25519",
+            "docker/airflow/secrets/runtime" + ".json",
         ]
         for path in bad:
             with self.subTest(path=path):

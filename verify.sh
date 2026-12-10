@@ -16,28 +16,28 @@ fi
 fail=0
 step() { echo "== $1"; }
 
-step "1/6 린트 (ruff check)"
+step "1/7 린트 (ruff check)"
 if [ -n "$RUFF" ]; then
   "$RUFF" check tools tests pipelines docker ingest dags api features ml || fail=1
 else
   echo "   ruff 없음: 건너뜀 (.venv에 env/requirements.txt 설치 전). CI에서는 실행됨"
 fi
 
-step "2/6 포맷 (ruff format --check)"
+step "2/7 포맷 (ruff format --check)"
 if [ -n "$RUFF" ]; then
   "$RUFF" format --check tools tests pipelines docker ingest dags api features ml || fail=1
 else
   echo "   ruff 없음: 건너뜀"
 fi
 
-step "3/6 테스트"
+step "3/7 테스트"
 "$PY" -m unittest discover -s tests/unit || fail=1
 
-step "4/6 원장"
+step "4/7 원장"
 "$PY" tools/validate_ledger.py || fail=1
 "$PY" tools/check_records.py || fail=1
 
-step "5/6 웹 (ESLint · Prettier · tsc · Vitest, docs/RULES.md 5절)"
+step "5/7 웹 (ESLint · Prettier · tsc · Vitest, docs/RULES.md 5절)"
 if [ -d web/node_modules ] && command -v npm >/dev/null 2>&1; then
   (cd web && npm run --silent lint && npm run --silent format:check \
     && npm run --silent typecheck && npm run --silent test) || fail=1
@@ -45,7 +45,7 @@ else
   echo "   web/node_modules 없음: 건너뜀 (cd web && npm ci). CI에서는 실행됨"
 fi
 
-step "6/6 커밋 메시지"
+step "6/7 커밋 메시지"
 if [ -n "${VERIFY_RANGE:-}" ]; then
   RANGE="$VERIFY_RANGE"
 elif git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
@@ -55,6 +55,9 @@ else
 fi
 echo "   범위: $RANGE"
 "$PY" tools/check_commit_msg.py --range "$RANGE" || fail=1
+
+step "7/7 비밀값 전수 검사 (git 기록 전체, 13 C-063)"
+"$PY" tools/secret_scan.py || fail=1
 
 if [ "$fail" -ne 0 ]; then
   echo "[verify] 실패" >&2

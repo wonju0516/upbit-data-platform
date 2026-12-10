@@ -80,6 +80,8 @@ def check_path(path: str) -> list[str]:
     name = p.name
     if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         errors.append(f"{path}: .env 파일은 커밋하지 않습니다 (이름만 .env.example에)")
+    elif "secrets" in p.parts[:-1]:
+        errors.append(f"{path}: secrets 폴더 안 파일은 커밋하지 않습니다")
     elif SECRET_NAME.search(name):
         errors.append(f"{path}: 비밀값 파일 이름(백업본 포함)은 커밋하지 않습니다")
     if p.suffix.lower() in DATA_EXTENSIONS:
