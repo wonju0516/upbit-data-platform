@@ -34,6 +34,8 @@ RELATIVE = Decimal("1e-15")
 KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "only_ours")
 SETTLE = 900  # 오늘을 볼 때 최근 15분은 아직 만드는 중이라 뺀다
 MIN_RENAME_OVERLAP = 10  # 이름 변경으로 볼 최소 겹침 분(우연히 같은 짧은 구간을 막음)
+# 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 이만큼 앞에서 끝난 마켓을 '목록에서 빠짐'으로 본다
+REMOVED_AFTER = 3600
 
 
 def epoch(day):
@@ -141,6 +143,39 @@ def apply_renames(ours, gap_of, renames):
         gap_of[new] = gap_of[new] | gap_of[old]
 
 
+def classify_skipped(skipped, renames, ours, status):
+    """공식 404로 건너뛴 마켓을 나눈다.
+
+    status는 {마켓: (마지막으로 목록에서 본 시각, 그때 유의 표시)}.
+
+    renamed: 이름 변경으로 이어 봄. delisted: 목록에서 빠졌고 빠지기 직전 유의 표시가 있었음(BLUR).
+    listed_but_404: 아직 목록에 있는데 공식 캔들이 없음. unexplained: 그 밖.
+    warn: 사람이 볼 것 — listed_but_404, 또는 unexplained인데 그날 우리 데이터가 있음.
+    """
+    latest = max((t for t, _ in status.values()), default=None)
+    out = []
+    for m in skipped:
+        last, warning = status.get(m, (None, False))
+        mine = len(ours.get(m) or {})
+        if m in renames:
+            kind = "renamed"
+        elif last is not None and latest - last < REMOVED_AFTER:
+            kind = "listed_but_404"
+        elif last is not None and warning:
+            kind = "delisted"
+        else:
+            kind = "unexplained"
+        warn = kind == "listed_but_404" or (kind == "unexplained" and mine > 0)
+        out.append(
+            {"market": m, "kind": kind, "our_minutes": mine, "last_listed": last, "warn": warn}
+        )
+    return out
+
+
+def skipped_warnings(details):
+    return [d["market"] for d in details if d["warn"]]
+
+
 def result_code(result):
     """기존 OHLCV 판정의 불일치를 실행 실패로 전달한다. 공백 누락은 별도 보고한다."""
     return 1 if result["mismatches"] else 0
@@ -189,6 +224,18 @@ def main():
     # 우리 데이터가 하나도 없는 마켓도 봐야 하므로 전체 마켓 목록을 쓴다
     listed = spark.read.format("delta").load(f"{a.lake}/delta/gold/dim_market")
     markets = {r["market"] for r in listed.select("market").distinct().collect()}
+    # 폐지·이름 변경 구분용: 마켓마다 마지막으로 목록에서 본 시각과 그때 유의 표시
+    st = (
+        spark.read.format("delta")
+        .load(f"{a.lake}/delta/silver/silver_market_status")
+        .groupBy("market")
+        .agg(
+            F.unix_seconds(F.max("polled_at")).alias("last"),
+            F.max_by("is_warning", "polled_at").alias("warning"),
+        )
+        .collect()
+    )
+    status = {r["market"]: (r["last"], bool(r["warning"])) for r in st}
     spark.stop()
     gap_of = defaultdict(set)
     for r in gaps:
@@ -213,6 +260,11 @@ def main():
     apply_renames(ours, gap_of, renames)
     for old, (new, n) in renames.items():
         print(f"[recon] 이름 변경 {old} → {new}: 겹친 {n}분 모두 일치", flush=True)
+    details = classify_skipped(skipped, renames, ours, status)
+    for d in details:
+        tag = "WARN" if d["warn"] else "[recon]"
+        what = f"{d['market']}: {d['kind']}, 그날 우리 분 {d['our_minutes']}"
+        print(f"{tag} 건너뜀 {what}", flush=True)
     for i, market in enumerate(markets):
         off = offs[market]
         if off is None:
@@ -238,6 +290,8 @@ def main():
         "markets": len(markets) - len(skipped),
         "skipped": skipped,
         "renames": [[old, new, n] for old, (new, n) in sorted(renames.items())],
+        "skipped_detail": details,
+        "skipped_warn": skipped_warnings(details),
         "hours": {str(h): v for h, v in sorted(hours.items())},
         "mismatches": len(bad),
         "market_hours": len(cells),

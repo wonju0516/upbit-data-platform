@@ -151,3 +151,60 @@ class RenameTest(unittest.TestCase):
         rc.apply_renames(ours, gap_of, rc.find_renames(ours, offs, ["KRW-CPOOL"]))
         _, bad = rc.judge(ours["KRW-CLEAR"], offs["KRW-CLEAR"], set(), 0)
         self.assertEqual(bad, [[60 * 500, "only_ours"]])
+
+
+class SkippedKindTest(unittest.TestCase):
+    """공식 404로 건너뛴 마켓을 이름 변경·상장폐지·모름으로 나눈다(BLUR·CPOOL 실측)."""
+
+    NOW = 1_000_000  # 목록을 가장 최근에 본 시각
+
+    def kinds(self, skipped, renames, ours, status):
+        return {d["market"]: d for d in rc.classify_skipped(skipped, renames, ours, status)}
+
+    def test_removed_after_warning_is_delisted(self):
+        # BLUR: 빠지기 직전까지 유의 표시, 그 뒤 목록에 없음
+        status = {"KRW-BLUR": (self.NOW - 86400, True), "KRW-BTC": (self.NOW, False)}
+        d = self.kinds(["KRW-BLUR"], {}, {"KRW-BLUR": {0: ()}}, status)["KRW-BLUR"]
+        self.assertEqual((d["kind"], d["our_minutes"], d["warn"]), ("delisted", 1, False))
+        self.assertEqual(d["last_listed"], self.NOW - 86400)
+
+    def test_renamed_code_is_renamed_even_without_warning(self):
+        status = {"KRW-CPOOL": (self.NOW - 5000, False), "KRW-CLEAR": (self.NOW, False)}
+        d = self.kinds(["KRW-CPOOL"], {"KRW-CPOOL": ("KRW-CLEAR", 137)}, {}, status)["KRW-CPOOL"]
+        self.assertEqual((d["kind"], d["warn"]), ("renamed", False))
+
+    def test_removed_without_warning_and_our_data_warns(self):
+        status = {"KRW-X": (self.NOW - 86400, False), "KRW-BTC": (self.NOW, False)}
+        d = self.kinds(["KRW-X"], {}, {"KRW-X": {0: (), 60: ()}}, status)["KRW-X"]
+        self.assertEqual((d["kind"], d["our_minutes"], d["warn"]), ("unexplained", 2, True))
+
+    def test_removed_without_warning_and_no_data_does_not_warn(self):
+        # 그날 우리 데이터가 없으면 빠진 검사가 없다
+        status = {"KRW-X": (self.NOW - 86400, False), "KRW-BTC": (self.NOW, False)}
+        d = self.kinds(["KRW-X"], {}, {}, status)["KRW-X"]
+        self.assertEqual((d["kind"], d["warn"]), ("unexplained", False))
+
+    def test_still_listed_but_official_404_warns(self):
+        status = {"KRW-X": (self.NOW, True), "KRW-BTC": (self.NOW, False)}
+        d = self.kinds(["KRW-X"], {}, {}, status)["KRW-X"]
+        self.assertEqual((d["kind"], d["warn"]), ("listed_but_404", True))
+
+    def test_market_never_in_list_warns_only_with_data(self):
+        status = {"KRW-BTC": (self.NOW, False)}
+        k = self.kinds(["KRW-Y", "KRW-Z"], {}, {"KRW-Y": {0: ()}}, status)
+        self.assertEqual((k["KRW-Y"]["kind"], k["KRW-Y"]["warn"]), ("unexplained", True))
+        self.assertEqual((k["KRW-Z"]["kind"], k["KRW-Z"]["warn"]), ("unexplained", False))
+        self.assertIsNone(k["KRW-Y"]["last_listed"])
+
+    def test_poll_just_missed_is_not_removed_yet(self):
+        # 5분 주기 목록이 한두 번 늦은 것은 빠진 것으로 보지 않는다
+        status = {"KRW-X": (self.NOW - 600, True), "KRW-BTC": (self.NOW, False)}
+        d = self.kinds(["KRW-X"], {}, {}, status)["KRW-X"]
+        self.assertEqual(d["kind"], "listed_but_404")
+
+    def test_warning_result_counts(self):
+        details = [
+            {"market": "A", "kind": "delisted", "warn": False},
+            {"market": "B", "kind": "unexplained", "warn": True},
+        ]
+        self.assertEqual(rc.skipped_warnings(details), ["B"])
