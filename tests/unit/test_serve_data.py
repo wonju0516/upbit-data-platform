@@ -115,6 +115,34 @@ class LatestAndSwapTest(unittest.TestCase):
         self.assertTrue(set(v2.EXTRA_COLUMNS))  # v2와 같이 쓰는지 import 확인
 
 
+class _Info:
+    def __init__(self, status):
+        self.transaction_status = status
+
+
+class _Conn:
+    def __init__(self, status):
+        self.info = _Info(status)
+        self.rollbacks = 0
+
+    def rollback(self):
+        self.rollbacks += 1
+        self.info.transaction_status = 0
+
+
+class EndReadTest(unittest.TestCase):
+    def test_idle_connection_untouched(self):
+        c = _Conn(0)
+        self.assertFalse(sd.end_read(c))
+        self.assertEqual(c.rollbacks, 0)
+
+    def test_open_read_transaction_is_closed(self):
+        for status in (2, 3):  # 읽기만 하고 남은 트랜잭션, 실패한 트랜잭션
+            c = _Conn(status)
+            self.assertTrue(sd.end_read(c))
+            self.assertEqual((c.rollbacks, c.info.transaction_status), (1, 0))
+
+
 class ScheduleTest(unittest.TestCase):
     def test_seconds_until_next_run(self):
         now = datetime(2026, 12, 8, 2, 0, tzinfo=UTC)

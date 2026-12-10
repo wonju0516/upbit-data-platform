@@ -112,6 +112,7 @@ def main() -> int:
             except Exception as e:  # 한 번 실패로 서비스를 끄지 않음(다음 분에 다시)
                 conn.rollback()
                 out = {"error": f"{type(e).__name__}: {e}"}
+            sd.end_read(conn)
             out["seconds"] = round(time.time() - t0, 1)
             print(f"LIVE {json.dumps(out, ensure_ascii=False)}", flush=True)
             if a.no_live:

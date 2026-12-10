@@ -179,3 +179,14 @@ def seconds_to_offset(now: datetime, offset_s: float) -> float:
     while nxt <= now:
         nxt += timedelta(minutes=1)
     return (nxt - now).total_seconds()
+
+
+def end_read(conn) -> bool:
+    """열려 있는 트랜잭션을 닫는다. 예측을 쓰지 않은 분(새 분 없음 등)은 읽기만 하고
+    커밋이 없어 트랜잭션이 열린 채 남고, 그 사이 serve-sync 시작 때 표 정의(ALTER)가
+    잠금에서 막힌다(14 T-031).
+    psycopg TransactionStatus: 0 IDLE, 1 ACTIVE, 2 INTRANS, 3 INERROR."""
+    if int(conn.info.transaction_status) == 0:
+        return False
+    conn.rollback()
+    return True
