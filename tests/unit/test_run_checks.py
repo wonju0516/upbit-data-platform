@@ -35,6 +35,19 @@ class RunChecksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rc.job_args("nope", a)
 
+    def test_ai_ready_job_writes_as_spark_with_compact_budget(self):
+        a = SimpleNamespace(date="2026-12-10")
+        self.assertEqual(
+            rc.job_args("ai_ready", a),
+            ["/app/pipelines/ai_ready.py", "--lake=hdfs://upbit/lake", "--date=2026-12-10"],
+        )
+        a.checked = True
+        self.assertEqual(rc.job_args("ai_ready", a)[-1], "--checked")
+        cmd = rc.docker_cmd("/repo", rc.job_args("ai_ready", a), docker="docker")
+        self.assertEqual(cmd[cmd.index("-u") + 1], "spark")
+        self.assertEqual(cmd[cmd.index("--memory") + 1], "2560m")
+        self.assertIn("--driver-memory=1536m", cmd)
+
     def test_recon_jobs_use_existing_guarded_runner(self):
         a = SimpleNamespace(date="2026-12-02", partial=False)
         self.assertEqual(rc.job_args("recon", a)[-1], "--date=2026-12-02")

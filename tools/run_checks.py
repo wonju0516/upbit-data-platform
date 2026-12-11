@@ -197,6 +197,9 @@ def job_args(job: str, a) -> list[str]:
             "/app/pipelines/gold_stream.py", f"--lake={LAKE}", "--contracts=/contracts",
             f"--from={a.date}", f"--to={a.date}", f"--tables={tables}",
         ]  # fmt: skip
+    if job == "ai_ready":  # Gold → ai_ready feat_market_1m 그날(11 A-010, 사전 12)
+        checked = ["--checked"] if getattr(a, "checked", False) else []
+        return ["/app/pipelines/ai_ready.py", f"--lake={LAKE}", f"--date={a.date}", *checked]
     if job == "recon_candles":
         return [
             "/app/pipelines/recon_candles.py",
@@ -264,9 +267,10 @@ def docker_cmd(win_root: str, job: list[str], docker: str | None = None) -> list
         return f"{host(sub)}:{dst}:ro"
 
     # 저장 배치·그 시험은 기존 HDFS 쓰기 사용자로, 읽기 전용 검사는 기존 root로.
-    writers = ("recon_row_count", "compact", "gold_stream", "/ml/")
+    writers = ("recon_row_count", "compact", "gold_stream", "/ml/", "ai_ready")
     user = "spark" if job and any(x in job[0] for x in writers) else "0"
-    compact = bool(job and job[0].endswith("/compact.py"))
+    # ai_ready도 마켓별 파이썬 계산이라 compact 예산을 쓴다
+    compact = bool(job and job[0].endswith(("/compact.py", "/ai_ready.py")))
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
     memory = "2560m" if compact else "2g"
     spark = ["--driver-memory=1536m" if compact and x == "--driver-memory=1g" else x for x in SPARK]
@@ -389,6 +393,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "ml-spark-gbt",
             "gold_recompute",
             "retention",
+            "ai_ready",
         ],
     )
     ap.add_argument(
@@ -399,6 +404,9 @@ def main_locked(argv: list[str] | None = None) -> int:
         ),
     )
     ap.add_argument("--partial", action="store_true", help="gold: 아직 만드는 날")
+    ap.add_argument(
+        "--checked", action="store_true", help="ai_ready: 그날 대사·contract 통과(day_checked)"
+    )
     ap.add_argument("--start", default="", help="ml-v1: 학습 기간 첫 날")
     ap.add_argument(
         "--feature-version", default="v1", choices=("v1", "v2"), help="ml-build: 피처 버전"
