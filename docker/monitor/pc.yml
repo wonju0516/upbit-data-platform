@@ -13,6 +13,8 @@ services:
       - ../../data/recon:/app/data/recon:ro
       # 조사·시험 중 표시 (tools/work_mark.py). 경보에 '그때 작업'으로 붙는다
       - ../../data/ops:/app/data/ops:ro
+      # 마지막 마켓 목록(exporter가 씀). 긴 정지 뒤 멈춘 동안 바뀐 마켓을 찾는다(14 T-038)
+      - ../../data/monitor:/app/data/monitor
     ports: ["127.0.0.1:9101:9101"]
     mem_limit: 256m
     logging: &log

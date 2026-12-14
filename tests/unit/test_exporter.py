@@ -438,6 +438,85 @@ if __name__ == "__main__":
 
 
 @unittest.skipIf(ex is None, "confluent-kafka 없음")
+class MarketGapTest(unittest.TestCase):
+    """24시간 넘는 정지 동안 바뀐 마켓: 저장해 둔 마지막 목록과 비교.
+
+    2026-12-14 재가동 때 KRW-MANTRA가 빠진 것을 못 잡았다.
+    """
+
+    H = 3_600_000
+
+    def test_market_gone_during_stop_is_found(self):
+        saved = {"KRW-BTC": [0, 10, False, "비트코인"], "KRW-MANTRA": [0, 10, False, "만트라"]}
+        cur = {"KRW-BTC": [100, 200, False, "비트코인"]}
+        self.assertEqual(
+            ex.gap_changes(saved, cur, 300),
+            [("KRW-MANTRA", "removed", "목록에서 빠짐(이유 모름)", 300, "만트라")],
+        )
+
+    def test_warning_then_gone_is_delisted_and_new_is_listed(self):
+        saved = {"KRW-BTC": [0, 10, False, "비트코인"], "KRW-X": [0, 10, True, "엑스"]}
+        cur = {"KRW-BTC": [100, 200, False, "비트코인"], "KRW-NEW": [100, 200, False, "새"]}
+        got = {m: k for m, k, *_ in ex.gap_changes(saved, cur, 300)}
+        self.assertEqual(got, {"KRW-X": "delisted", "KRW-NEW": "listed"})
+
+    def test_same_list_or_missing_side_gives_nothing(self):
+        same = {"KRW-BTC": [0, 10, False, "비트코인"]}
+        self.assertEqual(ex.gap_changes(same, same, 300), [])
+        self.assertEqual(ex.gap_changes({}, same, 300), [])
+        self.assertEqual(ex.gap_changes(same, {}, 300), [])
+
+    def test_present_keeps_only_last_list(self):
+        seen = {"KRW-BTC": [0, 30 * self.H, False, ""], "KRW-OLD": [0, 1 * self.H, False, ""]}
+        self.assertEqual(list(ex.present(seen)), ["KRW-BTC"])
+
+    def test_state_roundtrip_and_broken_file(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/markets.json"
+            self.assertIsNone(ex.load_market_state(path))
+            ex.save_market_state(path, 5, {"KRW-BTC": [0, 5, False, "비트코인"]}, [])
+            st = ex.load_market_state(path)
+            self.assertEqual((st["saved_ms"], list(st["markets"])), (5, ["KRW-BTC"]))
+            with open(path, "w") as f:
+                f.write("{깨짐")
+            self.assertIsNone(ex.load_market_state(path))
+
+    def test_gap_events_become_labels(self):
+        labels = ex.market_change_labels(
+            {}, 0, 0, [("KRW-MANTRA", "removed", "목록에서 빠짐(이유 모름)", 0, "만트라")]
+        )
+        self.assertEqual(
+            (labels[0]["market"], labels[0]["kind"], labels[0]["korean"]),
+            ("KRW-MANTRA", "removed", "만트라"),
+        )
+
+    def test_exporter_compares_once_with_saved_list_before_window(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/markets.json"
+            saved = {
+                "KRW-BTC": [0, 1000, False, "비트코인"],
+                "KRW-MANTRA": [0, 1000, False, "만트라"],
+            }
+            ex.save_market_state(path, 1000, saved, [])
+            e = ex.Exporter()
+            e.mk_since = 100 * self.H
+            e.mk = {"KRW-BTC": [101 * self.H, 102 * self.H, False, "비트코인"]}
+            with mock.patch.object(ex, "MARKET_STATE", path):
+                e.market_state(102 * self.H)
+                self.assertEqual([g[0] for g in e.mk_gap], ["KRW-MANTRA"])
+                e.mk["KRW-MANTRA"] = [102 * self.H, 102 * self.H, False, "만트라"]
+                e.market_state(103 * self.H)  # 두 번째부터는 다시 비교하지 않음
+                self.assertEqual([g[0] for g in e.mk_gap], ["KRW-MANTRA"])
+            st = ex.load_market_state(path)
+            self.assertEqual(st["saved_ms"], 103 * self.H)
+            self.assertEqual([x[0] for x in st["events"]], ["KRW-MANTRA"])
+
+
 class MarketChangeTest(unittest.TestCase):
     """업비트 마켓 목록이 바뀐 것을 알림용 지표로(BLUR 폐지·CPOOL→CLEAR 이름 변경 실측 모양)."""
 

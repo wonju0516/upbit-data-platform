@@ -23,6 +23,9 @@ NAMENODE = os.environ.get("NAMENODE", "http://namenode:9870")
 SPARK_MASTER = os.environ.get("SPARK_MASTER", "http://spark-master:8080,http://spark-master-2:8080")
 SPARK_DRIVER = os.environ.get("SPARK_DRIVER", "http://upbit-bronze:4040")
 INGEST_DIR = os.environ.get("INGEST_DIR", "/app/data/ingest")
+# 마지막으로 본 마켓 목록. 24시간 넘게 멈췄다 켜면 Kafka 창 안에 그 전 목록이 없어서(14 T-038)
+# 이 파일과 다시 켠 뒤 목록을 비교해 멈춘 동안 바뀐 마켓을 찾는다
+MARKET_STATE = os.environ.get("MARKET_STATE", "/app/data/monitor/markets.json")
 PORT = int(os.environ.get("PORT", "9101"))
 TIMEOUT = 5
 CACHE_SECONDS = 10
@@ -98,6 +101,14 @@ def market_changes(seen, since_ms, now_ms):
         for m, v in seen.items()
         if v[0] - base >= MARKET_GONE_MS and now_ms - v[0] < MARKET_WINDOW_MS
     }
+    return classify_changes(gone, new)
+
+
+def classify_changes(gone, new):
+    """빠진 마켓·새 마켓 → [(마켓, 종류, 설명, 시각 ms)].
+
+    시각은 빠진 것은 마지막 본 때, 새 것은 처음 본 때.
+    """
     out, renamed = [], set()
     for m, v in sorted(gone.items()):
         twin = [n for n, w in new.items() if v[3] and w[3] == v[3]]
@@ -114,17 +125,68 @@ def market_changes(seen, since_ms, now_ms):
     return out
 
 
-def market_change_labels(seen, since_ms, now_ms):
-    """경보 라벨. 'name'은 Out.add의 인자 이름이라 한글 이름은 korean으로 둔다."""
+def present(seen):
+    """마지막 목록에 있던 마켓(가장 최근 목록에서 15분 안에 본 마켓)."""
+    if not seen:
+        return {}
+    latest = max(v[1] for v in seen.values())
+    return {m: v for m, v in seen.items() if latest - v[1] < MARKET_GONE_MS}
+
+
+def gap_changes(saved, current, at_ms):
+    """저장해 둔 마지막 목록(saved)과 다시 켠 뒤 목록(current)을 비교한다.
+
+    멈춘 동안 바뀐 마켓을 찾는다.
+
+    돌려주는 것은 [(마켓, 종류, 설명, 알아챈 시각 ms, 한글 이름)]. 언제 바뀌었는지는 모르므로
+    시각은 알아챈 때다. 둘 중 하나가 비면 비교하지 않는다.
+    """
+    if not saved or not current:
+        return []
+    gone = {m: v for m, v in saved.items() if m not in current}
+    new = {m: v for m, v in current.items() if m not in saved}
+    both = {**saved, **current}
+    return [(m, kind, what, at_ms, both[m][3]) for m, kind, what, _ in classify_changes(gone, new)]
+
+
+def load_market_state(path):
+    """저장해 둔 목록 {saved_ms, markets, events}. 없거나 깨졌으면 None(비교하지 않음)."""
+    try:
+        d = json.loads(open(path, encoding="utf-8").read())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("markets"), dict):
+        return None
+    return d
+
+
+def save_market_state(path, saved_ms, markets, events):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"saved_ms": saved_ms, "markets": markets, "events": events}, f)
+    os.replace(tmp, path)
+
+
+def market_change_labels(seen, since_ms, now_ms, extra=()):
+    """경보 라벨. 'name'은 Out.add의 인자 이름이라 한글 이름은 korean으로 둔다.
+
+    extra는 gap_changes가 찾은 멈춘 동안의 변화 [(마켓, 종류, 설명, 시각 ms, 한글 이름)].
+    """
+    rows = [
+        (code, kind, what, at, seen[code][3])
+        for code, kind, what, at in market_changes(seen, since_ms, now_ms)
+    ]
+    done = {r[0] for r in rows}
+    rows += [tuple(e) for e in extra if e[0] not in done]
     return [
         {
             "market": code,
             "kind": kind,
             "what": what,
-            "korean": seen[code][3] or "-",
+            "korean": korean or "-",
             "at": datetime.fromtimestamp(at / 1000, KST).strftime("%m-%d %H:%M"),
         }
-        for code, kind, what, at in market_changes(seen, since_ms, now_ms)
+        for code, kind, what, at, korean in rows
     ]
 
 
@@ -248,6 +310,8 @@ class Exporter:
         self.mk_next = None  # 마켓 목록 토픽에서 다음에 읽을 위치
         self.mk_since = 0  # 처음 읽기 시작한 시각(이때부터 있던 마켓은 새 상장이 아님)
         self.mk = {}  # 마켓 → [처음 본 ms, 마지막 본 ms, 유의 표시, 한글 이름]
+        self.mk_gap = []  # 멈춘 동안 바뀐 마켓(gap_changes), 24시간 알린다
+        self.mk_loaded = False  # 저장해 둔 목록과 한 번 비교했는지
 
     def ingest(self, out):
         state_path = os.path.join(INGEST_DIR, "producer-a-state.json")
@@ -567,14 +631,33 @@ class Exporter:
                         self.mk[code] = [old[0], t, warning, name]
                 self.mk_next = m.offset() + 1
         self.mk = {k: v for k, v in self.mk.items() if now - v[1] < 2 * MARKET_WINDOW_MS}
+        self.market_state(now)
         if self.mk:
             latest = max(v[1] for v in self.mk.values())
             out.add(
                 "upbit_market_listed",
                 sum(latest - v[1] < MARKET_GONE_MS for v in self.mk.values()),
             )
-        for labels in market_change_labels(self.mk, self.mk_since, now):
+        for labels in market_change_labels(self.mk, self.mk_since, now, self.mk_gap):
             out.add("upbit_market_change_info", 1, **labels)
+
+    def market_state(self, now):
+        """처음 목록을 읽으면 저장해 둔 목록과 한 번 비교하고, 그 뒤로는 지금 목록을 저장한다."""
+        if not self.mk:
+            return
+        if not self.mk_loaded:
+            self.mk_loaded = True
+            st = load_market_state(MARKET_STATE)
+            if st and st.get("saved_ms", 0) < self.mk_since:
+                # 저장한 때가 Kafka 창보다 앞: 창만으로는 멈춘 동안의 변화를 모름
+                self.mk_gap = gap_changes(present(st["markets"]), present(self.mk), now)
+            elif st:
+                self.mk_gap = [tuple(e) for e in st.get("events") or []]
+        self.mk_gap = [e for e in self.mk_gap if now - e[3] < MARKET_WINDOW_MS]
+        try:
+            save_market_state(MARKET_STATE, now, present(self.mk), self.mk_gap)
+        except OSError:
+            pass  # 저장 못 해도 지금 경보는 낸다(다음에 다시 켤 때만 비교 못 함)
 
     def queries(self, out):
         """쿼리별로 시작한 배치와 끝낸 배치 번호. 끝낸 시각이 오래되면 멈춘 것이다."""
