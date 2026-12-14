@@ -69,6 +69,10 @@ class RunChecksTest(unittest.TestCase):
             ["/tests/scenarios/gold_dv_cases.py", "--lake=hdfs://upbit/lake", "--date=2026-12-02"],
         )
         self.assertEqual(
+            rc.job_args("gold-conflict-cases", a),
+            ["/tests/scenarios/gold_conflict_cases.py", "--lake=hdfs://upbit/lake"],
+        )
+        self.assertEqual(
             rc.job_args("compact_gold", a)[3:],
             ["--before=2026-12-03", "--from=2026-12-02", "--verify", "--gold"],
         )

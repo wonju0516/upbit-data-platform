@@ -58,21 +58,51 @@ def utc(t: datetime) -> datetime:
     return t.astimezone(UTC)
 
 
-def merge(spark, df, table: str, lake: str, names, keys, near: str = "", delete: str = "") -> None:
-    view = f"src_{table}"
-    df.select(*names).createOrReplaceTempView(view)
+# 다시 계산에서 원본에 없는 대상 행을 지울 표시(소스에만 있는 칸)
+GONE = "_gone"
+
+
+def merge_sql(target: str, view: str, names, keys, near: str = "", delete: bool = False) -> str:
+    """MERGE 문. delete면 소스의 GONE 표시 행을 지운다.
+
+    WHEN NOT MATCHED BY SOURCE를 쓰면 Delta가 표 전체를 읽은 것으로 기록해, 다른 날짜 칸에
+    쓰는 실시간 스트림과 충돌한다(14 T-039). 그래서 지울 행을 소스에 표시해 MATCHED로 지운다.
+    """
     on = " AND ".join(f"t.`{k}` = s.`{k}`" for k in keys) + (f" AND {near}" if near else "")
     vals = [c for c in names if c not in keys]
     diff = " OR ".join(f"NOT (t.`{c}` <=> s.`{c}`)" for c in vals if c not in META)
     sets = ", ".join(
         f"t.`{c}` = t.`{c}` + 1" if c == "revision" else f"t.`{c}` = s.`{c}`" for c in vals
     )
-    spark.sql(
-        f"MERGE INTO delta.`{gold_path(lake, table)}` t USING {view} s ON {on} "
+    if not delete:
+        return (
+            f"MERGE INTO {target} t USING {view} s ON {on} "
+            f"WHEN MATCHED AND ({diff}) THEN UPDATE SET {sets} "
+            "WHEN NOT MATCHED THEN INSERT *"
+        )
+    cols = ", ".join(f"`{c}`" for c in names)
+    src = ", ".join(f"s.`{c}`" for c in names)
+    return (
+        f"MERGE INTO {target} t USING {view} s ON {on} "
+        f"WHEN MATCHED AND s.`{GONE}` THEN DELETE "
         f"WHEN MATCHED AND ({diff}) THEN UPDATE SET {sets} "
-        "WHEN NOT MATCHED THEN INSERT *"
-        + (f" WHEN NOT MATCHED BY SOURCE AND {delete} THEN DELETE" if delete else "")
+        f"WHEN NOT MATCHED AND NOT s.`{GONE}` THEN INSERT ({cols}) VALUES ({src})"
     )
+
+
+def merge(spark, df, table: str, lake: str, names, keys, near: str = "", delete: str = "") -> None:
+    """df를 Gold 표에 MERGE. delete(대상 조건)가 있으면 그 범위에서 df에 없는 행을 지운다."""
+    view = f"src_{table}"
+    path = gold_path(lake, table)
+    src = df.select(*names)
+    if delete:
+        from pyspark.sql import functions as F
+
+        old = spark.read.format("delta").load(path).alias("t").where(delete).select(*keys)
+        gone = old.join(src.select(*keys), keys, "left_anti").withColumn(GONE, F.lit(True))
+        src = src.withColumn(GONE, F.lit(False)).unionByName(gone, allowMissingColumns=True)
+    src.createOrReplaceTempView(view)
+    spark.sql(merge_sql(f"delta.`{path}`", view, names, keys, near, bool(delete)))
 
 
 def cols(dic, table: str, key: str = "") -> list[str]:
