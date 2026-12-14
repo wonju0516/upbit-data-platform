@@ -246,9 +246,9 @@ groups:
         execErrState: Error
         for: 10m
         labels: {severity: general}
-        annotations: {summary: "PC 디스크 여유가 30% 아래입니다", value: "{{ humanizePercentage $values.A.Value }} 남음 (기준: 30%)", impact: "디스크가 차면 Kafka와 HDFS 쓰기가 실패합니다", action: "오래된 시험 데이터와 Kafka 보관량을 확인하세요"}
+        annotations: {summary: "PC 디스크 여유가 20% 아래입니다", value: "{{ humanizePercentage $values.A.Value }} 남음 (기준: 20%)", impact: "디스크가 차면 Kafka와 HDFS 쓰기가 실패합니다", action: "오래된 시험 데이터와 Kafka 보관량을 확인하세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_disk_free_bytes / upbit_disk_total_bytes < 0.3"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_disk_free_bytes / upbit_disk_total_bytes < 0.2"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: hdfs_free
         title: "HDFS 디스크 부족"
