@@ -174,6 +174,13 @@ class SSHOutputTest(unittest.TestCase):
                     {"job": "compact", "date": "2026-12-03"},
                 )
 
+    def test_output_is_read_as_bytes(self):
+        # 텍스트 모드면 paramiko가 엄격한 UTF-8로 먼저 풀다 Windows 오류 글자에서 넘어진다(14 T-041)
+        channel = self.channel([b"\xf0\xb0 WSL 0x8007274c\n"], code=255)
+        with redirect_stdout(io.StringIO()), self.assertRaises(dc.BatchRetryable):
+            dc.execute_channel(channel, "recon", "2026-12-12")
+        channel.makefile.assert_called_once_with("rb")
+
     def test_remote_failure_is_not_hidden_by_text_output(self):
         for line in ("실패\n", "실패\n".encode()):
             with self.subTest(line=line), redirect_stdout(io.StringIO()):

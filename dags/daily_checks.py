@@ -136,7 +136,7 @@ def execute_channel(channel, job: str, day: str) -> None:
         channel.exec_command("upbit-batch")
         channel.sendall(runner_script(job, day).encode())
         channel.shutdown_write()
-        with channel.makefile("r") as output:
+        with channel.makefile("rb") as output:  # 바이트로 읽고 아래에서 풂(T-041)
             for line in output:
                 text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else line
                 print(text.rstrip(), flush=True)
