@@ -482,6 +482,22 @@ class MarketChangeTest(unittest.TestCase):
         seen = {"KRW-BTC": [60_000, self.NOW, False, "비트코인"]}
         self.assertEqual(self.kinds(seen), {})
 
+    def test_first_list_after_long_stop_is_baseline(self):
+        # 2026-12-14: 3일 넘게 멈췄다 켜자 창 안에 그 전 목록이 없어
+        # 305개가 모두 '새로 상장'으로 울림(14 T-038)
+        seen = {
+            "KRW-BTC": [28 * self.H, self.NOW, False, "비트코인"],
+            "KRW-ETH": [28 * self.H, self.NOW, False, "이더리움"],
+        }
+        self.assertEqual(self.kinds(seen), {})
+
+    def test_market_listed_after_restart_baseline_is_still_listed(self):
+        seen = {
+            "KRW-BTC": [28 * self.H, self.NOW, False, "비트코인"],
+            "KRW-NEW": [29 * self.H, self.NOW, False, "새"],
+        }
+        self.assertEqual(self.kinds(seen), {"KRW-NEW": ("listed", "새로 상장")})
+
     def test_one_or_two_missed_polls_are_not_removed(self):
         seen = {
             "KRW-BTC": [0, self.NOW, False, "비트코인"],

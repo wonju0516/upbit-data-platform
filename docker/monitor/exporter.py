@@ -81,10 +81,13 @@ def market_changes(seen, since_ms, now_ms):
 
     빠진 마켓은 같은 한글 이름의 새 마켓이 하나 생겼으면 이름 변경(CPOOL→CLEAR), 빠지기 직전 유의
     표시면 상장폐지(BLUR), 아니면 이유 모름. 처음 읽기 시작한 때부터 있던 마켓은 새 상장이 아니다.
+    창 안의 첫 목록도 기준으로 본다: 24시간 넘게 멈췄다 켜면 창 안에 그 전 목록이 없어, 다시 켠 때
+    처음 본 마켓이 모두 새 상장으로 보였다(2026-12-14 305개 거짓 경보, 14 T-038).
     """
     if not seen:
         return []
     latest = max(v[1] for v in seen.values())
+    base = max(since_ms, min(v[0] for v in seen.values()))
     gone = {
         m: v
         for m, v in seen.items()
@@ -93,7 +96,7 @@ def market_changes(seen, since_ms, now_ms):
     new = {
         m: v
         for m, v in seen.items()
-        if v[0] - since_ms >= MARKET_GONE_MS and now_ms - v[0] < MARKET_WINDOW_MS
+        if v[0] - base >= MARKET_GONE_MS and now_ms - v[0] < MARKET_WINDOW_MS
     }
     out, renamed = [], set()
     for m, v in sorted(gone.items()):
