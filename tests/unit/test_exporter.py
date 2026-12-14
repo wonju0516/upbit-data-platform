@@ -376,7 +376,7 @@ class NamesTest(unittest.TestCase):
         self.assertIn("disableResolveMessage: true", text)
         events = (
             "수집 연결 끊겼다 다시 붙음|격리 발생|스트리밍 앱 다시 시작됨"
-            "|마켓 목록 바뀜|공식 캔들 대사 건너뜀 확인"
+            "|공식 캔들 대사 건너뜀 확인"
         )
         self.assertIn(f'"{events}"]], group_by', text)
         rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
@@ -619,3 +619,19 @@ class MarketAlertRuleTest(unittest.TestCase):
             self.assertIn(f'title: "{title}"', rules)
             self.assertIn(expr, rules)
             self.assertIn(title, notify)
+
+    def test_market_change_is_one_message_without_resolve(self):
+        """마켓이 여러 개 바뀌어도 한 통(12-14 재가동 때 305통 따로 옴, 14 T-038)."""
+        notify = (ROOT / "docker/monitor/grafana/provisioning/alerting/notify.yml").read_text(
+            encoding="utf-8"
+        )
+        routes = [ln for ln in notify.splitlines() if ln.strip().startswith("- {receiver:")]
+        market = [i for i, ln in enumerate(routes) if '"마켓 목록 바뀜"' in ln]
+        self.assertEqual(len(market), 1)
+        line = routes[market[0]]
+        self.assertIn("receiver: general-event", line)  # 해결 메시지 없음
+        self.assertIn("group_by: [alertname]}", line.replace(", repeat_interval: 24h", ""))
+        # 처음 맞는 경로가 쓰이므로 다른 이벤트 경로보다 앞에 있고, 그 경로에는 없어야 한다
+        others = [ln for ln in routes if "=~" in ln and "general-event" in ln]
+        self.assertTrue(others and all("마켓 목록 바뀜" not in ln for ln in others))
+        self.assertLess(market[0], routes.index(others[0]))
