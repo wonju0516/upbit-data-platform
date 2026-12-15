@@ -396,6 +396,44 @@ class BatchSafetyTest(unittest.TestCase):
             os.utime(Path(d, "checks_2026-12-14_a.json"), (old, old))
             self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), ["recon_candles"])
 
+    def write_at(self, d, name, body, at):
+        import os
+
+        p = Path(d, f"checks_2026-12-14_{name}.json")
+        p.write_text(json.dumps(body))
+        os.utime(p, (at, at))
+
+    def test_recompute_after_checks_voids_pass(self):
+        # 12-15 후속 검토: 검사 통과 뒤 다시 계산으로 Gold가 바뀌면 옛 통과를 인정하면 안 된다
+        ok = {"rc": 0, "FAIL": 0, "errors": 0}
+        with tempfile.TemporaryDirectory() as d:
+            self.write_at(d, "1", {"jobs": {"gold_recompute": ok}, "code": 0}, 100)
+            for i, j in enumerate(("recon", "recon_candles", "contract")):
+                self.write_at(d, f"2{i}", {"jobs": {j: ok}, "code": 0}, 200 + i)
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), [])
+            self.write_at(d, "3", {"jobs": {"gold_recompute": ok}, "code": 0}, 300)
+            self.assertEqual(
+                rc.not_passed("2026-12-14", probes=Path(d)), ["recon", "recon_candles", "contract"]
+            )
+
+    def test_other_failure_in_same_run_voids_pass(self):
+        # 한 실행에서 gold 검사가 FAIL이면(code 1) 같은 실행의 대사 통과도 치지 않는다
+        ok = {"rc": 0, "FAIL": 0, "errors": 0}
+        with tempfile.TemporaryDirectory() as d:
+            body = {"jobs": {"gold": {**ok, "FAIL": 1}, "recon": ok, "recon_candles": ok,
+                             "contract": ok}, "code": 1}  # fmt: skip
+            self.write_at(d, "1", body, 100)
+            self.assertEqual(
+                rc.not_passed("2026-12-14", probes=Path(d)), ["recon", "recon_candles", "contract"]
+            )
+
+    def test_same_mtime_is_ordered_by_name(self):
+        ok = {"rc": 0, "FAIL": 0, "errors": 0}
+        with tempfile.TemporaryDirectory() as d:
+            self.write_at(d, "a", {"jobs": {"recon": {"rc": 1}}, "code": 1}, 100)
+            self.write_at(d, "b", {"jobs": {"recon": ok}, "code": 0}, 100)
+            self.assertEqual(rc.not_passed("2026-12-14", ("recon",), Path(d)), [])
+
     def test_checked_ai_ready_refused_without_records(self):
         with (
             tempfile.TemporaryDirectory() as d,

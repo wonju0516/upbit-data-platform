@@ -145,28 +145,41 @@ def finished_before(day: str, now: datetime) -> date:
     return before
 
 
+# Gold 내용을 바꾸는 배치. 검사가 통과한 뒤에 돌았으면 그 통과는 옛 Gold의 것이다(12-15 후속 검토)
+GOLD_WRITERS = ("gold_recompute",)
+
+
+def job_ok(r) -> bool:
+    return isinstance(r, dict) and r.get("rc") == 0 and not r.get("FAIL") and not r.get("errors")
+
+
 def not_passed(day: str, jobs=CHECKED_BY, probes: Path | None = None) -> list[str]:
-    """이 날짜에 jobs가 마지막으로 돈 결과(data/probes/checks_<날짜>_*.json)가 통과가 아닌 것."""
+    """이 날짜에 jobs가 마지막으로 돈 결과(data/probes/checks_<날짜>_*.json)가 통과가 아닌 것.
+
+    통과로 치지 않는 것: 결과가 없음, 실패, 같은 실행 안에 다른 실패가 있음(파일 code가 0이 아님),
+    그 통과보다 뒤에 Gold를 다시 쓴 배치(GOLD_WRITERS)가 돎. 순서는 수정 시각, 같으면 이름.
+    기본 이름(checks_<날짜>_*)만 본다: --out으로 다른 이름을 준 실행은 세지 않는다.
+    """
     latest: dict = {}
-    files = sorted((probes or PROBES).glob(f"checks_{day}_*.json"), key=lambda f: f.stat().st_mtime)
-    for f in files:
+    wrote = -1
+    files = sorted(
+        (probes or PROBES).glob(f"checks_{day}_*.json"), key=lambda f: (f.stat().st_mtime, f.name)
+    )
+    for i, f in enumerate(files):
         try:
-            done = json.loads(f.read_text(encoding="utf-8")).get("jobs") or {}
+            d = json.loads(f.read_text(encoding="utf-8"))
+            done = d.get("jobs") or {}
         except (OSError, ValueError, AttributeError):
             continue
+        if not isinstance(done, dict):
+            continue
+        clean = d.get("code") in (0, None)
         for j in jobs:
             if j in done:
-                latest[j] = done[j]
-    return [
-        j
-        for j in jobs
-        if not (
-            isinstance(latest.get(j), dict)
-            and latest[j].get("rc") == 0
-            and not latest[j].get("FAIL")
-            and not latest[j].get("errors")
-        )
-    ]
+                latest[j] = (job_ok(done[j]) and clean, i)
+        if any(job_ok(done.get(w)) for w in GOLD_WRITERS):
+            wrote = i
+    return [j for j in jobs if not (j in latest and latest[j][0] and latest[j][1] > wrote)]
 
 
 def job_args(job: str, a) -> list[str]:

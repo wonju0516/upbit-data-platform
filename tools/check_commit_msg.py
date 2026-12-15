@@ -67,6 +67,11 @@ def parse_trailers(lines: list[str]) -> dict[str, list[str]]:
     return trailers
 
 
+# 이력을 고쳐 쓰지 않기로 한 옛 결함 커밋(13 C-074: 둘째 행 트레일러 이름 빠짐). 전체 이력을 다시
+# 검사할 때만 걸리므로 건너뛴다
+KNOWN_BAD = ("48f7a1e",)
+
+
 def check(
     message: str, ledger_text: str | None, files: list[str], prev_ledger_text: str | None = None
 ) -> list[str]:
@@ -126,7 +131,15 @@ def check(
         if prev_ledger_text is not None:
             # 행 둘을 한 커밋에 넣으며 두 번째 트레일러 이름이 빠졌던 것(13 C-074, 48f7a1e)
             before = {r["run_id"] for r in ledger.parse(prev_ledger_text)}
-            missing = sorted(set(rows) - before - set(trailers.get("Run-Id", [])))
+            added = set(rows) - before
+            missing = sorted(added - set(trailers.get("Run-Id", [])))
+            no_cfg = sorted(
+                rid
+                for rid in added
+                if rows[rid]["config_sha256"] not in trailers.get("Config-SHA256", [])
+            )
+            if no_cfg:
+                errors.append("더한 행의 Config-SHA256 트레일러가 없습니다: " + ", ".join(no_cfg))
             if missing:
                 errors.append(
                     "이 커밋이 원장에 더한 행마다 'Run-Id:'·'Config-SHA256:' 트레일러가 "
@@ -135,6 +148,10 @@ def check(
         mixed = [f for f in files if not f.startswith(RECORD_ALLOWED_PREFIXES)]
         if mixed:
             errors.append("record 커밋에 코드·문서가 섞였습니다: " + ", ".join(mixed))
+    elif prev_ledger_text is not None:
+        before = {r["run_id"] for r in ledger.parse(prev_ledger_text)}
+        if set(rows) - before:
+            errors.append("원장 행은 record 커밋으로만 더합니다(트레일러로 계보를 남김)")
     if ctype == "fix":
         for value in trailers.get("Invalidates", []):
             if value == "none":
@@ -160,6 +177,9 @@ def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[0] == "--range":
         failed = 0
         for sha in gitutil.rev_list(argv[1]):
+            if sha.startswith(KNOWN_BAD):
+                print(f"[commit-msg] {sha[:7]} 알려진 옛 결함 커밋(이력을 고치지 않음): 건너뜀")
+                continue
             if is_bot(gitutil.commit_author_email(sha)):
                 print(f"[commit-msg] {sha[:7]} 봇 커밋: 형식 검사 건너뜀")
                 continue

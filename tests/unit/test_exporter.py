@@ -371,9 +371,9 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (40, 12)
+            (len(rules), len(urgent)), (41, 12)
         )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀,
-        # 12-15 운영 장치
+        # 12-15 운영 장치·마켓 목록 멈춤
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 
@@ -487,6 +487,47 @@ class MarketGapTest(unittest.TestCase):
     def test_present_keeps_only_last_list(self):
         seen = {"KRW-BTC": [0, 30 * self.H, False, ""], "KRW-OLD": [0, 1 * self.H, False, ""]}
         self.assertEqual(list(ex.present(seen)), ["KRW-BTC"])
+
+    def test_broken_items_are_dropped_not_raised(self):
+        # 12-15 후속 검토: 항목 모양이 깨지면 첫 수집이 예외로 죽었다
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/markets.json"
+            with open(path, "w") as f:
+                json.dump(
+                    {
+                        "saved_ms": 1,
+                        "markets": {},
+                        "events": [
+                            ["X", "removed", "-", "bad", "-"],
+                            ["Y", "removed", "-", 5, "y"],
+                        ],
+                        "first": [["X", "removed"], ["Y", "removed", 7], 3],
+                    },
+                    f,
+                )
+            st = ex.load_market_state(path)
+            self.assertEqual([e[0] for e in st["events"]], ["Y"])
+            self.assertEqual(st["first"], [["Y", "removed", 7]])
+            with open(path, "w") as f:
+                json.dump({"saved_ms": 1, "markets": {}, "first": "깨짐"}, f)
+            self.assertNotIn("first", ex.load_market_state(path))
+
+    def test_seed_kept_until_market_list_is_read(self):
+        # 첫 수집에서 목록이 비면 seed를 내리지 않는다
+        # (내리면 다음 수집에 지난 24시간 변화가 새로 감)
+        e = ex.Exporter()
+        e.mk = {}
+        e.mk_gap = []
+        with (
+            mock.patch.object(e, "ends", return_value=(None, {(ex.MARKET_TOPIC, 0): (0, 0)})),
+            mock.patch.object(e, "consumer"),
+        ):
+            e.mk_next = 0
+            e.markets(ex.Out())
+        self.assertTrue(e.mk_seed)
 
     def test_state_roundtrip_and_broken_file(self):
         import tempfile

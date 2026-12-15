@@ -349,6 +349,12 @@ def start(spark, table: str, lake: str, dic, trigger: dict):
     )
 
 
+def finished(d: date, now: datetime) -> bool:
+    """UTC 날짜 d가 끝나고 1시간이 지났는가(run_checks finished_before와 같은 기준)."""
+    end = datetime(d.year, d.month, d.day, tzinfo=UTC) + timedelta(days=1)
+    return end <= now - timedelta(hours=1)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lake", required=True)
@@ -368,6 +374,10 @@ def main() -> int:
     # 스트리밍 앱이 채우는 표라, 처음 만들 때만 여기서 채운다
     if gold(spark, a.lake, "dim_market").isEmpty():
         update_dim_market(spark, a.lake, dic)
+    # 직접 실행해도 끝나지 않은 날은 다시 계산하지 않는다(스트림이 쓰는 중, 12-15 후속 검토)
+    if not finished(a.last, datetime.now(UTC)):
+        print(f"FAIL {a.last}는 UTC 날짜가 끝나고 1시간이 지나지 않음", flush=True)
+        return 1
     for t in a.tables.split(","):
         d = a.first
         while d <= a.last:

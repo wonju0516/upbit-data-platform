@@ -42,6 +42,15 @@ class DecideTest(unittest.TestCase):
         )
 
 
+class FinishedTest(unittest.TestCase):
+    def test_day_must_end_plus_one_hour(self):
+        from datetime import date, datetime, timezone
+
+        d = date(2026, 12, 14)
+        self.assertFalse(gs.finished(d, datetime(2026, 12, 15, 0, 59, tzinfo=timezone.utc)))
+        self.assertTrue(gs.finished(d, datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)))
+
+
 class JudgeTest(unittest.TestCase):
     def test_all_good(self):
         self.assertTrue(all(with_("A")))

@@ -107,8 +107,8 @@ def main() -> None:
             with open(OUT + ".tmp", "w") as f:
                 json.dump({**rec, "low": LOW}, f)
             os.replace(OUT + ".tmp", OUT)
-        except OSError:
-            pass
+        except OSError as e:  # 기록을 못 쓰면 exporter가 '낡음'으로 경보한다. 원인은 로그에
+            print(json.dumps({"ts": int(time.time()), "write_error": str(e)}), flush=True)
         time.sleep(CHECK_S)
 
 

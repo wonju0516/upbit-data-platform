@@ -15,8 +15,11 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,11 +48,29 @@ def file_problems(root: Path, files: list[str]) -> list[str]:
     return out
 
 
-def run_verify(root: Path, cmd: list[str], retries: int = 1) -> tuple[bool, str]:
-    """verify를 돌려 (통과, 출력 끝). WSL 연결 오류 때문에만 실패하면 retries번까지 다시."""
+# verify는 평소 2~4분. WSL 연결 오류(T-011)로 걸리면 잠금을 쥔 채 끝없이 기다렸다(12-15 후속 검토)
+VERIFY_TIMEOUT = 1800
+
+
+def run_verify(
+    root: Path, cmd: list[str], retries: int = 1, timeout: float = VERIFY_TIMEOUT
+) -> tuple[bool, str]:
+    """verify를 돌려 (통과, 출력 끝). WSL 연결 오류 때문에만 실패하면 retries번까지 다시.
+
+    timeout초를 넘기면 verify와 그 자식을 모두 끝내고 실패로 본다.
+    """
     for attempt in range(retries + 1):
-        p = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-        text = p.stdout + p.stderr
+        p = subprocess.Popen(
+            cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, start_new_session=True,
+        )  # fmt: skip
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            return False, f"verify가 {timeout:.0f}초 안에 끝나지 않아 멈춤"
+        text = out + err
         if p.returncode == 0:
             return True, text[-400:]
         if attempt < retries and any(s in text for s in WSL_FLAKE):
@@ -78,23 +99,24 @@ def main(argv: list[str] | None = None, verify_cmd: list[str] | None = None) -> 
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel", check=True).stdout.strip())
 
     # 한 번에 하나만: 다시 보내기로 safe_commit이 겹쳐 돌아 verify·커밋이 둘씩 돌았다(12-15)
-    lock = open(
-        Path(git(root, "rev-parse", "--git-dir", check=True).stdout.strip()).resolve()
-        / "safe_commit.lock",
-        "w",
-    )
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print(
-            "거절: 다른 safe_commit이 실행 중(끝난 뒤 git log로 커밋됐는지 먼저 확인)",
-            file=sys.stderr,
-        )
-        return 1
-    try:
+    # --absolute-git-dir: 하위 폴더에서 돌려도 같은 곳(상대 '.git'을 현재 폴더 기준으로 풀던 것)
+    gitdir = Path(git(root, "rev-parse", "--absolute-git-dir", check=True).stdout.strip())
+    with open(gitdir / "safe_commit.lock", "a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.seek(0)
+            who = lock.read().strip() or "모름"
+            print(
+                f"거절: 다른 safe_commit이 실행 중({who}). 끝난 뒤 git log로 커밋됐는지 먼저 확인",
+                file=sys.stderr,
+            )
+            return 1
+        lock.seek(0)
+        lock.truncate()
+        lock.write(f"pid {os.getpid()} {time.strftime('%F %T')}\n")
+        lock.flush()
         return _commit(root, a, verify_cmd)
-    finally:
-        lock.close()
 
 
 def _commit(root: Path, a, verify_cmd: list[str] | None) -> int:

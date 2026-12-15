@@ -171,6 +171,26 @@ def load_market_state(path):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("markets"), dict):
         return None
+
+    def num(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    # 항목 모양이 깨졌으면 그 항목만 버린다(읽다 예외로 첫 수집이 죽던 것, 12-15 후속 검토)
+    ev = d.get("events")
+    d["events"] = (
+        [e for e in ev if isinstance(e, list) and len(e) == 5 and num(e[3])]
+        if (isinstance(ev, list))
+        else []
+    )
+    fi = d.get("first")
+    if isinstance(fi, list):
+        d["first"] = [
+            f for f in fi
+            if isinstance(f, list) and len(f) == 3 and all(isinstance(x, str) for x in f[:2])
+            and num(f[2])
+        ]  # fmt: skip
+    else:
+        d.pop("first", None)
     return d
 
 
@@ -671,12 +691,18 @@ class Exporter:
                 "upbit_market_listed",
                 sum(latest - v[1] < MARKET_GONE_MS for v in self.mk.values()),
             )
+        # 마켓 목록(5분마다)이 멈추면 상장·폐지 감지가 조용히 멈춘다(12-15 후속 검토) → 나이로 경보
+        age = (now - max(v[1] for v in self.mk.values())) / 1000 if self.mk else OPS_MISSING_S
+        out.add("upbit_market_list_age_seconds", round(age))
         before = dict(self.mk_first)
         for labels in market_change_labels(
             self.mk, self.mk_since, now, self.mk_gap, self.mk_first, self.mk_seed
         ):
             out.add("upbit_market_change_info", 1, **labels)
-        self.mk_seed = False
+        # 목록을 아직 못 읽은 첫 수집에서 내리면, 저장 기록이 없을 때 다음 수집에 지난 24시간
+        # 변화가 모두 새 알림으로 갔다(12-15 후속 검토)
+        if self.mk:
+            self.mk_seed = False
         if self.mk_first != before:
             self.save_market(now)  # 다시 켜도 같은 변화를 또 알리지 않게 바로 남긴다
 

@@ -149,7 +149,15 @@ class CommitMsgTest(unittest.TestCase):
             self.assertTrue(any(rid2 in e for e in errs), errs)
             self.assertEqual(ccm.check(msg, first, files, ledger.HEADER), [])
             both = msg + f"Run-Id: {rid2}\n"
-            self.assertEqual(ccm.check(both, text, files, first), [])
+            # 12-15 후속 검토: 둘째 행의 Config-SHA256이 빠진 것도 잡아야 한다
+            errs = ccm.check(both, text, files, first)
+            self.assertTrue(any("Config-SHA256" in e and rid2 in e for e in errs), errs)
+            cfg2 = ledger.parse(text)[1]["config_sha256"]
+            self.assertEqual(ccm.check(both + f"Config-SHA256: {cfg2}\n", text, files, first), [])
+            # record가 아닌 커밋에 원장 행이 섞이면 막는다
+            errs = ccm.check("docs(docs): 문서를 고친다\n\n이유\n", text, files, first)
+            self.assertTrue(any("record 커밋으로만" in e for e in errs), errs)
+            self.assertEqual(ccm.check("docs(docs): 문서를 고친다\n\n이유\n", text, [], text), [])
 
 
 class PreCommitTest(unittest.TestCase):

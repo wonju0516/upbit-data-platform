@@ -270,7 +270,18 @@ groups:
         labels: {severity: general}
         annotations: {summary: "PC 운영 장치가 멈췄거나 실패합니다: {{ $labels.file }}", value: "{{ $values.A.Value }} (나이는 초, 오류는 1. 기준: frag.json 5분, win_mem.txt 2분 넘게 안 바뀜, 또는 frag-guard 오류)", impact: "frag-guard가 멈추면 메모리 조각 정리가 안 돼 원격 명령·일일 배치 연결이 끊깁니다(14 T-011). 메모리 기록이 멈추면 배치 메모리 감시가 못 읽어 배치가 멈춥니다(T-040)", action: "docker logs upbit-frag-guard, data/ops/frag.json의 error, 작업 스케줄러 UpbitWinMemSampler 상태를 보세요"}
         data:
-          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_ops_file_age_seconds{file=\"frag\"} > 300 or upbit_ops_file_age_seconds{file=\"win_mem\"} > 120 or upbit_frag_guard_error > 0"}}
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "max by (file) (upbit_ops_file_age_seconds{file=\"frag\"} > 300 or upbit_ops_file_age_seconds{file=\"win_mem\"} > 120 or upbit_frag_guard_error > 0) or absent(upbit_ops_file_age_seconds{file=\"frag\"})"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
+      - uid: market-list-stale
+        title: "마켓 목록 멈춤"
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: {severity: general}
+        annotations: {summary: "업비트 마켓 목록이 20분 넘게 새로 들어오지 않습니다", value: "마지막 목록 {{ humanizeDuration $values.A.Value }} 전 (기준: 20분, 평소 5분마다)", impact: "상장폐지·이름 변경·새 상장 알림과 수집 구독 갱신이 멈춥니다", action: "수집기 로그의 마켓 목록 요청과 upbit.market.raw 토픽 끝 오프셋을 보세요"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "upbit_market_list_age_seconds > 1200 or absent(upbit_market_list_age_seconds)"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [-1]}}]}}
       - uid: serve-stale
         title: "화면 표 멈춤"

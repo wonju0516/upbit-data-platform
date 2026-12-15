@@ -72,6 +72,19 @@ class SafeCommitTest(unittest.TestCase):
             self.assertEqual(self.head(), before)
         self.assertEqual(self.run_sc(["a.md"])[0], 0)
 
+    def test_runs_from_subfolder(self):
+        # 12-15 후속 검토: 하위 폴더에서 돌리면 '.git'을 그 폴더 기준으로 풀어 죽었다
+        (self.root / "sub").mkdir()
+        (self.root / "a.md").write_text("c\n")
+        os.chdir(self.root / "sub")
+        self.assertEqual(self.run_sc(["a.md"])[0], 0)  # 파일 이름은 저장소 기준
+
+    def test_hung_verify_times_out(self):
+        ok, text = sc.run_verify(self.root, [sys.executable, "-c", "import time; time.sleep(30)"],
+                                 retries=0, timeout=1)  # fmt: skip
+        self.assertFalse(ok)
+        self.assertIn("끝나지 않아", text)
+
     def test_commits_with_last_author(self):
         (self.root / "a.md").write_text("b\n")
         before = self.head()
