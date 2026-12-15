@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import subprocess
 import sys
 from pathlib import Path
@@ -76,6 +77,27 @@ def main(argv: list[str] | None = None, verify_cmd: list[str] | None = None) -> 
     a = ap.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel", check=True).stdout.strip())
 
+    # 한 번에 하나만: 다시 보내기로 safe_commit이 겹쳐 돌아 verify·커밋이 둘씩 돌았다(12-15)
+    lock = open(
+        Path(git(root, "rev-parse", "--git-dir", check=True).stdout.strip()).resolve()
+        / "safe_commit.lock",
+        "w",
+    )
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(
+            "거절: 다른 safe_commit이 실행 중(끝난 뒤 git log로 커밋됐는지 먼저 확인)",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        return _commit(root, a, verify_cmd)
+    finally:
+        lock.close()
+
+
+def _commit(root: Path, a, verify_cmd: list[str] | None) -> int:
     msg = Path(a.message_file)
     if not msg.is_file() or not msg.read_text(encoding="utf-8").strip():
         print("거절: 메시지 파일이 없거나 비어 있음", file=sys.stderr)

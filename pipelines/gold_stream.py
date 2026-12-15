@@ -85,7 +85,9 @@ def merge_sql(target: str, view: str, names, keys, near: str = "", delete: bool 
     return (
         f"MERGE INTO {target} t USING {view} s ON {on} "
         f"WHEN MATCHED AND s.`{GONE}` THEN DELETE "
-        f"WHEN MATCHED AND ({diff}) THEN UPDATE SET {sets} "
+        # 표시가 NULL이면 DELETE를 건너뛰고 NULL 값으로 덮어쓸 수 있어 막는다
+        # (지금 merge는 참·거짓만 씀)
+        f"WHEN MATCHED AND NOT s.`{GONE}` AND ({diff}) THEN UPDATE SET {sets} "
         f"WHEN NOT MATCHED AND NOT s.`{GONE}` THEN INSERT ({cols}) VALUES ({src})"
     )
 

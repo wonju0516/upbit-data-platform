@@ -58,6 +58,20 @@ class SafeCommitTest(unittest.TestCase):
     def head(self):
         return g(self.root, "rev-parse", "HEAD").strip()
 
+    def test_second_run_refused_while_first_holds_lock(self):
+        # 12-15: 다시 보내기로 safe_commit이 겹쳐 돌았다. 겹치면 둘째는 아무것도 하지 않는다
+        import fcntl
+
+        (self.root / "a.md").write_text("b\n")
+        with open(self.root / ".git" / "safe_commit.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = self.head()
+            rc, err = self.run_sc(["a.md"])
+            self.assertEqual(rc, 1)
+            self.assertIn("다른 safe_commit", err)
+            self.assertEqual(self.head(), before)
+        self.assertEqual(self.run_sc(["a.md"])[0], 0)
+
     def test_commits_with_last_author(self):
         (self.root / "a.md").write_text("b\n")
         before = self.head()

@@ -67,10 +67,13 @@ def parse_trailers(lines: list[str]) -> dict[str, list[str]]:
     return trailers
 
 
-def check(message: str, ledger_text: str | None, files: list[str]) -> list[str]:
+def check(
+    message: str, ledger_text: str | None, files: list[str], prev_ledger_text: str | None = None
+) -> list[str]:
     """오류 목록을 돌려준다. 비어 있으면 통과.
 
     ledger_text: 이 커밋 시점의 원장 내용(인덱스 또는 그 커밋). files: 이 커밋에 들어가는 파일.
+    prev_ledger_text: 바로 앞 커밋의 원장. 주면 이 커밋이 더한 행마다 Run-Id가 있는지 본다.
     """
     lines = _strip_comments(message)
     while lines and lines[0].strip() == "":
@@ -120,6 +123,15 @@ def check(message: str, ledger_text: str | None, files: list[str]) -> list[str]:
                 if rid in trailers.get("Run-Id", [])
             ):
                 errors.append("Config-SHA256이 Run-Id 행의 config_sha256과 다릅니다")
+        if prev_ledger_text is not None:
+            # 행 둘을 한 커밋에 넣으며 두 번째 트레일러 이름이 빠졌던 것(13 C-074, 48f7a1e)
+            before = {r["run_id"] for r in ledger.parse(prev_ledger_text)}
+            missing = sorted(set(rows) - before - set(trailers.get("Run-Id", [])))
+            if missing:
+                errors.append(
+                    "이 커밋이 원장에 더한 행마다 'Run-Id:'·'Config-SHA256:' 트레일러가 "
+                    "필요합니다: " + ", ".join(missing)
+                )
         mixed = [f for f in files if not f.startswith(RECORD_ALLOWED_PREFIXES)]
         if mixed:
             errors.append("record 커밋에 코드·문서가 섞였습니다: " + ", ".join(mixed))
@@ -155,6 +167,7 @@ def main(argv: list[str]) -> int:
                 gitutil.commit_message(sha),
                 gitutil.show(f"{sha}:{ledger.LEDGER_PATH}"),
                 gitutil.commit_files(sha),
+                gitutil.show(f"{sha}^:{ledger.LEDGER_PATH}"),
             )
             if errs:
                 failed += 1
@@ -164,7 +177,12 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     message = Path(argv[0]).read_text(encoding="utf-8", errors="replace")
-    errs = check(message, gitutil.show(f":{ledger.LEDGER_PATH}"), gitutil.staged_files())
+    errs = check(
+        message,
+        gitutil.show(f":{ledger.LEDGER_PATH}"),
+        gitutil.staged_files(),
+        gitutil.show(f"HEAD:{ledger.LEDGER_PATH}"),
+    )
     if errs:
         _report(errs, "커밋 메시지 거부")
         return 1

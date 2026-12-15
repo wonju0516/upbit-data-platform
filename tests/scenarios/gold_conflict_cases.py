@@ -181,6 +181,7 @@ def main():
         and new["conflicts"] == 0
         and new["recompute_ok"] == a.tries
         and new["live_writes"] > 0
+        and new["live_errors"] == 0  # 스트림 쪽이 지면 운영에서는 저장 앱이 다시 시작한다
     )
     res = {"ok": ok, "props": props, "semantics": sem, "old": old, "new": new}
     print("RESULT " + json.dumps(res, default=str), flush=True)

@@ -36,6 +36,11 @@ class MergeSqlTest(unittest.TestCase):
         for c in NAMES:
             self.assertIn(f"`{c}`", insert)
 
+    def test_update_skips_marked_rows(self):
+        # 지움 표시 행(또는 표시가 NULL인 행)은 고치지 않는다(12-15 검토)
+        sql = gs.merge_sql("delta.`p`", "v", NAMES, KEYS, NEAR, delete=True)
+        self.assertIn(f"WHEN MATCHED AND NOT s.`{gs.GONE}` AND (", sql)
+
     def test_delete_clause_comes_before_update(self):
         sql = gs.merge_sql("delta.`p`", "v", NAMES, KEYS, NEAR, delete=True)
         self.assertLess(sql.index("THEN DELETE"), sql.index("THEN UPDATE"))
@@ -43,7 +48,9 @@ class MergeSqlTest(unittest.TestCase):
     def test_revision_and_meta(self):
         sql = gs.merge_sql("delta.`p`", "v", NAMES, KEYS, NEAR, delete=True)
         self.assertIn("t.`revision` = t.`revision` + 1", sql)
-        diff = sql.split("WHEN MATCHED AND (", 1)[1].split(") THEN UPDATE", 1)[0]
+        diff = sql.split(f"WHEN MATCHED AND NOT s.`{gs.GONE}` AND (", 1)[1].split(
+            ") THEN UPDATE", 1
+        )[0]
         self.assertNotIn("revision", diff)
         self.assertNotIn("computed_by", diff)
         self.assertIn("NOT (t.`v` <=> s.`v`)", diff)

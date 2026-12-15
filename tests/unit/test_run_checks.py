@@ -357,6 +357,52 @@ class BatchSafetyTest(unittest.TestCase):
             self.assertEqual(rc.main(["vacuum", "--date", "2026-12-03"]), rc.FAILED)
             read.assert_not_called()
 
+    def test_gold_recompute_refuses_unfinished_day(self):
+        # 12-15 검토: 다시 계산이 끝나지 않은 날을 지우며 쓰면 스트림이 막 쓴 분을 지울 수 있다
+        with mock.patch.object(rc.mem_guard, "read_now") as read:
+            self.assertEqual(rc.main(["gold_recompute", "--date", "2999-01-01"]), rc.FAILED)
+            read.assert_not_called()
+
+    def write_result(self, d, name, jobs):
+        Path(d, f"checks_2026-12-14_{name}.json").write_text(json.dumps({"jobs": jobs}))
+
+    def test_checked_needs_passed_recon_candles_and_contract(self):
+        ok = {"rc": 0, "FAIL": 0, "errors": 0}
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(
+                rc.not_passed("2026-12-14", probes=Path(d)), ["recon_candles", "contract"]
+            )
+            self.write_result(d, "1", {"recon_candles": ok})
+            self.write_result(d, "2", {"contract": {**ok, "FAIL": 1}})
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), ["contract"])
+            self.write_result(d, "3", {"contract": ok})
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), [])
+            Path(d, "checks_2026-12-14_9.json").write_text("{깨짐")
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), [])
+
+    def test_latest_result_wins(self):
+        import os
+        import time
+
+        with tempfile.TemporaryDirectory() as d:
+            self.write_result(d, "a", {"recon_candles": {"rc": 0}, "contract": {"rc": 0}})
+            self.write_result(d, "b", {"recon_candles": {"rc": 1}})
+            old = time.time() - 100
+            os.utime(Path(d, "checks_2026-12-14_a.json"), (old, old))
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), ["recon_candles"])
+
+    def test_checked_ai_ready_refused_without_records(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(rc, "PROBES", Path(d)),
+            mock.patch.object(rc.mem_guard, "read_now") as read,
+        ):
+            self.assertEqual(rc.main(["ai_ready", "--checked", "--date", "2026-12-14"]), rc.FAILED)
+            self.assertEqual(
+                rc.main(["contract", "ai_ready", "--checked", "--date", "2026-12-14"]), rc.FAILED
+            )
+            read.assert_not_called()
+
     def test_compact_waits_for_existing_utc_one_hour_cutoff(self):
         now = datetime(2026, 12, 3, 0, 59, tzinfo=timezone.utc)
         with self.assertRaises(ValueError):

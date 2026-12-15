@@ -124,6 +124,33 @@ class CommitMsgTest(unittest.TestCase):
             self.assertTrue(self.ok(msg.replace(cfg, "b" * 64), text))
             self.assertTrue(self.ok("record(ingest): 기록한다\n\n이유\n", text))
 
+    def test_record_needs_run_id_for_every_added_row(self):
+        # 13 C-074: 원장 두 행을 한 커밋에 넣고 두 번째 Run-Id 줄 이름이 빠졌는데 통과했다
+        with tempfile.TemporaryDirectory() as d:
+            first, rid1, cfg1 = _ledger_with_one_row(Path(d))
+            rid2 = ledger.append_run(
+                stage="P0",
+                script="ingest/p0_profile.py",
+                config={"seconds": 1},
+                sample="x",
+                status="ok",
+                metrics={},
+                repo=Path(d),
+                now=NOW + dt.timedelta(seconds=5),
+                git_sha=SHA,
+            )
+            text = (Path(d) / ledger.LEDGER_PATH).read_text(encoding="utf-8")
+            msg = (
+                "record(ingest): 두 측정을 기록한다\n\n이유\n\n"
+                f"Run-Id: {rid1}\nLedger: experiments/LEDGER.tsv\nConfig-SHA256: {cfg1}\n"
+            )
+            files = ["experiments/LEDGER.tsv"]
+            errs = ccm.check(msg, text, files, first)
+            self.assertTrue(any(rid2 in e for e in errs), errs)
+            self.assertEqual(ccm.check(msg, first, files, ledger.HEADER), [])
+            both = msg + f"Run-Id: {rid2}\n"
+            self.assertEqual(ccm.check(both, text, files, first), [])
+
 
 class PreCommitTest(unittest.TestCase):
     def test_forbidden_paths(self):

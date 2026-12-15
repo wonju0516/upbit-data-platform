@@ -56,6 +56,11 @@ DAILY_RETAIN_HOURS = 24  # 스트림 MERGE·배치가 읽는 버전보다 충분
 # 도는 Gold 스트림과 같은 표에 MERGE해 지면 다시 해도 같은 결과(실패한 시도는 커밋 안 됨).
 # 12-06 실측: 12-05 다시 만들기 첫 시도가 ConcurrentAppendException, 두 번째 성공(T-018)
 RETRIES = {"gold_recompute": 3}
+# ai_ready --checked(day_checked=true, 11 A-010)는 그날 이 검사들이 마지막으로 돈 결과가
+# 통과일 때만.
+# DAG 순서만 믿으면 Airflow `tasks test`·손 실행에서 검사 없이 true가 붙는다(12-15 검토, 14 T-044)
+CHECKED_BY = ("recon_candles", "contract")
+PROBES = Path("data/probes")
 RETRY_WAIT = 20
 # Windows-WSL 연결(T-011)이 끊기면 docker.exe 호출이 끝없이 기다린다(14 T-026).
 STOP_TIMEOUT = 60  # docker stop 호출 상한(초). 넘으면 docker 클라이언트를 죽인다
@@ -138,6 +143,30 @@ def finished_before(day: str, now: datetime) -> date:
     if before > (now.astimezone(timezone.utc) - timedelta(hours=1)).date():
         raise ValueError("UTC 날짜 종료 뒤 1시간이 지나지 않았습니다")
     return before
+
+
+def not_passed(day: str, jobs=CHECKED_BY, probes: Path | None = None) -> list[str]:
+    """이 날짜에 jobs가 마지막으로 돈 결과(data/probes/checks_<날짜>_*.json)가 통과가 아닌 것."""
+    latest: dict = {}
+    files = sorted((probes or PROBES).glob(f"checks_{day}_*.json"), key=lambda f: f.stat().st_mtime)
+    for f in files:
+        try:
+            done = json.loads(f.read_text(encoding="utf-8")).get("jobs") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        for j in jobs:
+            if j in done:
+                latest[j] = done[j]
+    return [
+        j
+        for j in jobs
+        if not (
+            isinstance(latest.get(j), dict)
+            and latest[j].get("rc") == 0
+            and not latest[j].get("FAIL")
+            and not latest[j].get("errors")
+        )
+    ]
 
 
 def job_args(job: str, a) -> list[str]:
@@ -435,11 +464,26 @@ def main_locked(argv: list[str] | None = None) -> int:
     from check_scope import finished_day, today_kst
 
     try:
-        if any(job in ("compact", "compact_gold", "recon_candles", "recompress") for job in a.jobs):
+        # gold_recompute도: 끝나지 않은 날을 다시 계산하면 스트림이 막 쓴 분을 지울 수 있다
+        # (14 T-044)
+        if any(
+            job in ("compact", "compact_gold", "recon_candles", "recompress", "gold_recompute")
+            for job in a.jobs
+        ):
             finished_day(a.date, today_kst())
             finished_before(a.date, datetime.now(timezone.utc))
         if "vacuum" in a.jobs:
             job_args("vacuum", a)
+        if a.checked:
+            if a.jobs != ["ai_ready"]:
+                raise ValueError(
+                    "--checked는 ai_ready 하나만 돌릴 때 씀(앞 검사는 따로 돌려 결과를 남김)"
+                )
+            bad = not_passed(a.date)
+            if bad:
+                raise ValueError(
+                    f"{a.date} {', '.join(bad)} 통과 기록이 없어 day_checked=true를 못 붙임"
+                )
     except ValueError as e:
         print("범위 오류:", e, file=sys.stderr)
         return FAILED
