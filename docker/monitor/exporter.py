@@ -72,7 +72,10 @@ RECON_FILE = re.compile(r"^\d{4}-\d\d-\d\d\.json$")
 MARKET_TOPIC = "upbit.market.raw"
 # 마켓 목록은 5분마다 온다. 가장 최근 목록보다 15분(3번) 넘게 안 보이면 목록에서 빠진 것
 MARKET_GONE_MS = 900_000
-MARKET_WINDOW_MS = 86_400_000  # 바뀐 마켓을 알리는 기간이자 처음 켤 때 거슬러 읽는 범위
+MARKET_WINDOW_MS = 86_400_000  # 바뀐 마켓을 찾는 기간이자 처음 켤 때 거슬러 읽는 범위
+# 경보로 띄워 두는 기간. Discord에는 처음 한 번 가므로,
+# 길게 두면 다음 변화 알림에 지난 변화가 다시 섞인다
+MARKET_ALERT_MS = 3_600_000
 VERSION = re.compile(r"^(\d{20})\.json$")
 
 
@@ -113,7 +116,8 @@ def classify_changes(gone, new):
     for m, v in sorted(gone.items()):
         twin = [n for n, w in new.items() if v[3] and w[3] == v[3]]
         if len(twin) == 1:
-            out.append((m, "renamed", f"이름 변경 → {twin[0]}", v[1]))
+            # 시각은 새 코드가 처음 보인 때(옛 코드 마지막 때가 아니라): 그때서야 알 수 있다
+            out.append((m, "renamed", f"이름 변경 → {twin[0]}", max(v[1], new[twin[0]][0])))
             renamed.add(twin[0])
         elif v[2]:
             out.append((m, "delisted", "상장폐지(유의 종목이었음)", v[1]))
@@ -168,7 +172,7 @@ def save_market_state(path, saved_ms, markets, events):
 
 
 def market_change_labels(seen, since_ms, now_ms, extra=()):
-    """경보 라벨. 'name'은 Out.add의 인자 이름이라 한글 이름은 korean으로 둔다.
+    """경보 라벨(최근 MARKET_ALERT_MS 안의 변화만). 'name'은 Out.add 인자라 한글 이름은 korean.
 
     extra는 gap_changes가 찾은 멈춘 동안의 변화 [(마켓, 종류, 설명, 시각 ms, 한글 이름)].
     """
@@ -178,6 +182,7 @@ def market_change_labels(seen, since_ms, now_ms, extra=()):
     ]
     done = {r[0] for r in rows}
     rows += [tuple(e) for e in extra if e[0] not in done]
+    rows = [r for r in rows if now_ms - r[3] < MARKET_ALERT_MS]
     return [
         {
             "market": code,

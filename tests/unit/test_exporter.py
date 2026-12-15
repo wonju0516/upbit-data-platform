@@ -559,6 +559,32 @@ class MarketChangeTest(unittest.TestCase):
         }
         self.assertEqual(self.kinds(seen), {"KRW-CPOOL": ("renamed", "이름 변경 → KRW-CLEAR")})
 
+    def test_alert_shows_only_changes_in_last_hour(self):
+        # 경보는 처음 한 번 Discord로 가면 충분하다.
+        # 지난 변화가 새 변화와 한 통에 다시 섞이지 않게 1시간만 띄운다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-OLD": [25 * self.H, self.NOW, False, "옛"],
+            "KRW-NEW": [self.NOW - 600_000, self.NOW, False, "새"],
+        }
+        labels = ex.market_change_labels(seen, 0, self.NOW)
+        self.assertEqual([x["market"] for x in labels], ["KRW-NEW"])
+        old = ex.market_change_labels(
+            seen, 0, self.NOW, [("KRW-GAP", "listed", "새로 상장", self.NOW - 2 * self.H, "갭")]
+        )
+        self.assertNotIn("KRW-GAP", [x["market"] for x in old])
+
+    def test_rename_time_is_when_new_code_appeared(self):
+        # CPOOL 마지막 04:58, CLEAR 처음 06:22(84분 뒤).
+        # 알아챈 때 이미 1시간 지난 일로 보이면 안 된다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-CPOOL": [0, self.NOW - 84 * 60_000, False, "클리어풀"],
+            "KRW-CLEAR": [self.NOW - 60_000, self.NOW, False, "클리어풀"],
+        }
+        labels = ex.market_change_labels(seen, 0, self.NOW)
+        self.assertEqual([(x["market"], x["kind"]) for x in labels], [("KRW-CPOOL", "renamed")])
+
     def test_removed_without_warning_is_unknown(self):
         seen = {
             "KRW-BTC": [0, self.NOW, False, "비트코인"],
@@ -609,7 +635,8 @@ class MarketChangeTest(unittest.TestCase):
         # 라벨 이름이 Out.add의 인자(name)와 겹치면 지표 전체가 못 나간다(12-10 배포 때 실제로 남)
         seen = {
             "KRW-BTC": [0, self.NOW, False, "비트코인"],
-            "KRW-BLUR": [0, 20 * self.H, True, "블러"],
+            # 경보는 최근 1시간 변화만 내보내므로 30분 전에 빠진 것으로 둔다
+            "KRW-BLUR": [0, self.NOW - 30 * 60_000, True, "블러"],
         }
         out = ex.Out()
         for labels in ex.market_change_labels(seen, self.SINCE, self.NOW):
