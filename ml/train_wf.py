@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lightgbm as lgb  # noqa: E402
+import metrics as mt  # noqa: E402
 import numpy as np  # noqa: E402
 import plan  # noqa: E402
 import pyarrow.parquet as pq  # noqa: E402
@@ -37,6 +38,7 @@ def score(y, s, prob):
         "prec_top1": float(y[o[: max(1, len(s) // 100)]].mean()),
         "prec_top5": float(y[o[: max(1, len(s) // 20)]].mean()),
     }
+    r["pr_lift"] = mt.pr_lift(r["pr_auc"], r["base"])
     if prob:
         r["brier"] = float(brier_score_loss(y, s))
     return r
@@ -232,7 +234,7 @@ def main() -> int:
     done = [f for f in out["folds"] if "models" in f]
     summary = {}
     for name in done[0]["models"] if done else []:
-        for k in ("pr_auc", "roc_auc", "prec_top1", "prec_top5", "base", "brier"):
+        for k in ("pr_auc", "pr_lift", "roc_auc", "prec_top1", "prec_top5", "base", "brier"):
             vals = [f["models"][name][k] for f in done if k in f["models"][name]]
             if vals:
                 summary.setdefault(name, {})[k] = [

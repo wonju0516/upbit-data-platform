@@ -28,6 +28,14 @@ def average_precision(y: list[int], s: list[float]) -> float:
     return ap
 
 
+def pr_lift(ap: float, base: float) -> float:
+    """PR-AUC가 찍기(양성 비율)의 몇 배인가. PR-AUC는 양성 비율에 흔들려 날끼리 비교가 어렵다
+    (notes/10 E1). 1이면 찍기와 같다."""
+    if base <= 0:
+        raise ValueError("양성 비율이 0")
+    return ap / base
+
+
 def brier(y: list[int], p: list[float]) -> float:
     if not y or len(y) != len(p):
         raise ValueError("길이가 다르거나 비어 있음")

@@ -46,6 +46,18 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(c[-1]["rate"], 1.0)
         self.assertEqual(sum(x["n"] for x in c), 4)
 
+    def test_pr_lift_is_ap_over_base_rate(self):
+        # 찍기(양성 비율)의 몇 배인지: 양성 비율이 날마다 달라도 비교할 수 있게(notes/10 E1)
+        self.assertAlmostEqual(m.pr_lift(0.5, 0.1), 5.0)
+        self.assertAlmostEqual(m.pr_lift(0.2, 0.2), 1.0)  # 찍기와 같음
+        with self.assertRaises(ValueError):
+            m.pr_lift(0.5, 0.0)
+
+    def test_constant_score_lift_is_one(self):
+        y = [1, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+        ap = m.average_precision(y, [0.5] * 10)
+        self.assertAlmostEqual(m.pr_lift(ap, sum(y) / len(y)), 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
