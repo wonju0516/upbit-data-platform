@@ -37,9 +37,9 @@ UPSTREAM = {
     "recon": ("gold",),
     "recon_candles": ("gold",),
     "contract": ("gold",),
-    # ai_ready는 공식 캔들 대사·contract가 모두 성공한 날만 만든다
+    # ai_ready는 건수 대사·공식 캔들 대사·contract가 모두 성공한 날만 만든다
     # (11 A-010, 그래서 day_checked=true)
-    "ai_ready": ("recon_candles", "contract"),
+    "ai_ready": ("recon", "recon_candles", "contract"),
     "compact_gold": ("recon", "recon_candles", "contract", "ai_ready"),
     "vacuum_daily": ("compact_gold",),
 }

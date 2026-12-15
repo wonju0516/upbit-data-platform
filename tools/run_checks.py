@@ -59,7 +59,7 @@ RETRIES = {"gold_recompute": 3}
 # ai_ready --checked(day_checked=true, 11 A-010)는 그날 이 검사들이 마지막으로 돈 결과가
 # 통과일 때만.
 # DAG 순서만 믿으면 Airflow `tasks test`·손 실행에서 검사 없이 true가 붙는다(12-15 검토, 14 T-044)
-CHECKED_BY = ("recon_candles", "contract")
+CHECKED_BY = ("recon", "recon_candles", "contract")  # recon: 사용자 승인 12-15
 PROBES = Path("data/probes")
 RETRY_WAIT = 20
 # Windows-WSL 연결(T-011)이 끊기면 docker.exe 호출이 끝없이 기다린다(14 T-026).

@@ -273,7 +273,7 @@ ai_ready	feat_market_1m	초안	32	spread_bps_max	DOUBLE	Y	-	fact_orderbook_1m.sp
 ai_ready	feat_market_1m	초안	33	imbalance_avg	DOUBLE	Y	-	fact_orderbook_1m.imbalance_avg	A-003	1분 평균 호가 불균형
 ai_ready	feat_market_1m	초안	34	depth_imbalance_l1_5	DOUBLE	Y	-	(bid_size_l1_5-ask_size_l1_5)/합	A-003	1~5호가 잔량 불균형
 ai_ready	feat_market_1m	초안	35	depth_notional_log	DOUBLE	Y	-	log1p((bid_size_l1_5+ask_size_l1_5)*close)	A-003	1~5호가 잔량 금액 로그
-ai_ready	feat_market_1m	초안	36	day_checked	BOOLEAN	N	-	그날_공식_캔들_대사·contract_통과	A-010	그날 검사를 통과했는가(학습은 true만)
+ai_ready	feat_market_1m	초안	36	day_checked	BOOLEAN	N	-	그날_건수_대사·공식_캔들_대사·contract_통과	A-010	그날 검사를 통과했는가(학습은 true만)
 ai_ready	feat_market_1m_live	초안	1	market	STRING	N	K	serve_candle_1m_live.market	A-001	마켓
 ai_ready	feat_market_1m_live	초안	2	minute_start	TIMESTAMP	N	K	serve_candle_1m_live.minute_start	A-001	기준 분
 ai_ready	feat_market_1m_live	초안	3	ret_1m	DOUBLE	Y	-	ln(close[t]/close[t-1]),_실시간_1분_캔들	A-002	1분 수익률

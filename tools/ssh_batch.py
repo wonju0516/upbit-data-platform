@@ -50,8 +50,8 @@ def request_args(raw: str) -> list[str]:
     if not isinstance(day, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) is None:
         raise ValueError("ISO 날짜 필요")
     date.fromisoformat(day)
-    # DAG는 ai_ready를 공식 캔들 대사·contract가 성공한 뒤에만 부른다(A-010). run_checks가 그날
-    # 두 검사의 결과 파일을 다시 보고, 통과가 아니면 거절한다(14 T-044)
+    # DAG는 ai_ready를 건수 대사·공식 캔들 대사·contract가 성공한 뒤에만 부른다(A-010).
+    # run_checks가 그날 세 검사의 결과 파일을 다시 보고, 통과가 아니면 거절한다(14 T-044)
     checked = ["--checked"] if job == "ai_ready" else []
     return ["--date", day, "--stop-on-fail", *checked, job]
 

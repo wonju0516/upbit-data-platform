@@ -53,8 +53,8 @@ class DailyPlanTest(unittest.TestCase):
         self.assertNotIn(dc.VERDICT, dc.JOBS)
 
     def test_ai_ready_only_after_candle_recon_and_contract_pass(self):
-        # A-010: 학습은 그날 공식 캔들 대사·contract를 통과한 날만. 배치는 둘 다 성공해야 돈다
-        self.assertEqual(set(dc.UPSTREAM["ai_ready"]), {"recon_candles", "contract"})
+        # A-010: 학습은 그날 건수 대사·공식 캔들 대사·contract를 통과한 날만. 셋 다 성공해야 돈다
+        self.assertEqual(set(dc.UPSTREAM["ai_ready"]), {"recon", "recon_candles", "contract"})
         self.assertEqual(dc.trigger_rule("ai_ready"), "all_success")
 
     def test_date_uses_interval_end_not_current_time(self):

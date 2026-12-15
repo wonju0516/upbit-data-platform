@@ -366,14 +366,17 @@ class BatchSafetyTest(unittest.TestCase):
     def write_result(self, d, name, jobs):
         Path(d, f"checks_2026-12-14_{name}.json").write_text(json.dumps({"jobs": jobs}))
 
-    def test_checked_needs_passed_recon_candles_and_contract(self):
+    def test_checked_needs_passed_recon_and_candles_and_contract(self):
         ok = {"rc": 0, "FAIL": 0, "errors": 0}
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(
-                rc.not_passed("2026-12-14", probes=Path(d)), ["recon_candles", "contract"]
+                rc.not_passed("2026-12-14", probes=Path(d)), ["recon", "recon_candles", "contract"]
             )
             self.write_result(d, "1", {"recon_candles": ok})
             self.write_result(d, "2", {"contract": {**ok, "FAIL": 1}})
+            # 건수 대사(recon)도 통과해야 한다(사용자 승인 12-15)
+            self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), ["recon", "contract"])
+            self.write_result(d, "2b", {"recon": ok})
             self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), ["contract"])
             self.write_result(d, "3", {"contract": ok})
             self.assertEqual(rc.not_passed("2026-12-14", probes=Path(d)), [])
@@ -385,7 +388,9 @@ class BatchSafetyTest(unittest.TestCase):
         import time
 
         with tempfile.TemporaryDirectory() as d:
-            self.write_result(d, "a", {"recon_candles": {"rc": 0}, "contract": {"rc": 0}})
+            self.write_result(
+                d, "a", {"recon": {"rc": 0}, "recon_candles": {"rc": 0}, "contract": {"rc": 0}}
+            )
             self.write_result(d, "b", {"recon_candles": {"rc": 1}})
             old = time.time() - 100
             os.utime(Path(d, "checks_2026-12-14_a.json"), (old, old))

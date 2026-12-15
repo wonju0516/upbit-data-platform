@@ -177,7 +177,7 @@ def main() -> int:
     ap.add_argument(
         "--checked",
         action="store_true",
-        help="그날 공식 캔들 대사·contract가 통과했으면 day_checked=true(A-010)",
+        help="그날 건수 대사·공식 캔들 대사·contract가 통과했으면 day_checked=true(A-010)",
     )
     a = ap.parse_args()
     t0 = time.time()
