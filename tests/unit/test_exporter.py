@@ -347,6 +347,23 @@ class NamesTest(unittest.TestCase):
             text = (ROOT / path).read_text(encoding="utf-8")
             self.assertEqual(set(re.findall(r"upbit_[a-z0-9_]+", text)) - made, set(), path)
 
+    def test_alert_count_panel_leaves_out_market_events(self):
+        # 마켓 목록 바뀜은 Discord로 한 번 알리는 이벤트라
+        # 24시간 울림 상태로 남아도 '지금 난 경보'에서 뺀다
+        d = json.loads((ROOT / "dashboards/pipeline.json").read_text(encoding="utf-8"))
+
+        def walk(ps):
+            for p in ps:
+                yield p
+                yield from walk(p.get("panels", []))
+
+        panel = next(p for p in walk(d["panels"]) if p.get("title") == "지금 난 경보")
+        exprs = [t["expr"] for t in panel["targets"]]
+        self.assertTrue(exprs)
+        for e in exprs:
+            self.assertIn("count(upbit_market_change_info) or vector(0)", e)
+            self.assertIn("clamp_min(", e)
+
     def test_urgent_rules_repeat_general_expression(self):
         text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
             encoding="utf-8"
