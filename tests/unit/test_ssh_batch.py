@@ -50,6 +50,8 @@ class EntryTest(unittest.TestCase):
     def test_invalid_input_does_not_execute(self):
         with patch("os.chdir") as cd:
             self.assertEqual(sb.main(io.StringIO("whoami\n"), execute=self.fail), 2)
+            two = '{"job":"gold","date":"2026-12-02"}\n{"job":"compact","date":"2026-12-02"}\n'
+            self.assertEqual(sb.main(io.StringIO(two), execute=self.fail), 2)
             cd.assert_not_called()
 
     def test_valid_input_executes_fixed_program_without_shell(self):

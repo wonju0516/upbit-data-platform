@@ -27,6 +27,21 @@ URL = "https://api.upbit.com/v1/trades/ticks"
 PAGE = 500
 BEFORE_MS = 60_000  # 수집기 BACKFILL_BEFORE_MS
 MARGIN_MS = 2_000  # 수집기 in_window 여유
+MAX_DAYS_AGO = (
+    7  # 업비트 체결 이력은 7일 전까지. 넘으면 묻지 않고 '확인 못 함'(400으로 멈추던 것, 14 T-045)
+)
+LISTED_MS = 900_000  # 마켓 목록을 공백 앞·뒤 15분에서 읽는다
+
+
+def parse_utc(s: str) -> dt.datetime:
+    """ISO 시각을 UTC로. 시간대가 없으면 UTC로 보고, 있으면 바꾼다(+09:00을 덮어쓰지 않음)."""
+    t = dt.datetime.fromisoformat(s)
+    return t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t.astimezone(dt.timezone.utc)
+
+
+def keep_days(rows: dict, days_of: dict, bad: set) -> dict:
+    """{id: 값} 중 UTC 날짜(days_of[id])가 bad에 없는 것만."""
+    return {i: v for i, v in rows.items() if days_of.get(i) not in bad}
 
 
 def window(gap_start_ms: int, gap_end_ms: int) -> tuple[int, int]:
@@ -103,9 +118,15 @@ def official(market: str, lo_ms: int, hi_ms: int) -> tuple[dict, list[str]]:
     for day, to in utc_days(lo_ms, hi_ms):
         if day > latest:  # 그날은 체결이 없음
             continue
+        if (latest - day).days > MAX_DAYS_AGO:
+            unverified.append(str(day))
+            continue
         cursor = None
         while True:
-            rows = get(ticks_params(market, day, to, latest, cursor))
+            try:
+                rows = get(ticks_params(market, day, to, latest, cursor))
+            except Gone:  # 도중에 없어짐: 마켓 전체를 대조 못 함으로
+                return {}, ["404"]
             if rows and rows[0].get("trade_date_utc") != day.isoformat():
                 unverified.append(str(day))
                 break
@@ -134,8 +155,8 @@ def main() -> int:
     )
     ap.add_argument("--min-gap-s", type=int, default=600)
     a = ap.parse_args()
-    since = dt.datetime.fromisoformat(a.since).replace(tzinfo=dt.timezone.utc)
-    until = dt.datetime.fromisoformat(a.until).replace(tzinfo=dt.timezone.utc) if a.until else None
+    since = parse_utc(a.since)
+    until = parse_utc(a.until) if a.until else None
     spark = SparkSession.builder.appName("rest-backfill-check").getOrCreate()
     path = f"{a.lake}/delta/silver"
     gaps = (
@@ -169,14 +190,16 @@ def main() -> int:
             trade.where(
                 days & (F.col("event_at") >= F.lit(lo_t)) & (F.col("event_at") <= F.lit(hi_t))
             )
-            .select("market", "sequential_id", "price", "volume", "source")
+            .select("market", "sequential_id", "price", "volume", "source", "event_date")
             .persist(StorageLevel.MEMORY_AND_DISK)
         )
+        # 공백 직전과 직후 목록을 합친다: 직전 목록이 비었거나 공백 중 새로 상장한 마켓도 본다
+        near = dt.timedelta(milliseconds=LISTED_MS)
         listed = {
             r.market
             for r in status.where(
-                (F.col("polled_at") >= F.lit(lo_t - dt.timedelta(minutes=15)))
-                & (F.col("polled_at") <= F.lit(lo_t))
+                ((F.col("polled_at") >= F.lit(lo_t - near)) & (F.col("polled_at") <= F.lit(lo_t)))
+                | ((F.col("polled_at") >= F.lit(hi_t)) & (F.col("polled_at") <= F.lit(hi_t + near)))
             )
             .select("market")
             .distinct()
@@ -190,16 +213,23 @@ def main() -> int:
             off, unv = official(m, lo, hi)
             if unv:
                 unverified.append([m, unv])
-            silver, rest_ids = {}, set()
+            silver, rest_ids, day_of = {}, set(), {}
             for r in rows.where(F.col("market") == m).collect():
                 silver[r.sequential_id] = (r.price, r.volume)
+                day_of[r.sequential_id] = str(r.event_date)
                 if r.source == "upbit_rest":
                     rest_ids.add(r.sequential_id)
-            g_res["official"] += len(off)
             g_res["rest_rows"] += len(rest_ids)
-            if unv:  # 공식과 맞출 수 없음(404·날짜 밀림): 남음으로 세지 않고 따로
+            if "404" in unv:  # 마켓 전체를 맞출 수 없음: 남음으로 세지 않고 따로
                 g_res["unverified_rest_rows"] += len(rest_ids)
                 continue
+            # 대조 못 한 날만 빼고 나머지 날은 대조한다(하루 때문에 마켓 전체를 건너뛰던 것)
+            bad = set(unv)
+            kept = keep_days(dict.fromkeys(rest_ids), day_of, bad)
+            g_res["unverified_rest_rows"] += len(rest_ids) - len(kept)
+            rest_ids = set(kept)
+            silver = keep_days(silver, day_of, bad)
+            g_res["official"] += len(off)  # off에는 대조한 날만 들어 있다
             c = compare(off, silver, rest_ids)
             for k in ("missing", "differ", "extra"):
                 g_res[k] += len(c[k])
@@ -208,7 +238,10 @@ def main() -> int:
                 if c[k] and len(samples) < 10:
                     samples.append([m, k, c[k][:3]])
         rows.unpersist()
+        if not listed:
+            total["no_market_list"] += 1
         res = {
+            "listed": len(listed),
             "gap_utc": [str(g.gap_start), str(g.gap_end)],
             "reason": g.reason,
             "backfilled_trades": g.backfilled_trades,
@@ -230,6 +263,7 @@ def main() -> int:
         (total["differ"] == 0, "같은 체결 ID의 가격·수량이 공식과 같음"),
         (total["extra"] == 0, "Silver의 REST 보충 행이 모두 공식에 있음"),
         (total["unverified"] == 0, "모든 마켓·날짜를 공식과 대조함"),
+        (total["no_market_list"] == 0, "공백마다 앞뒤 마켓 목록이 있어 대상 마켓을 모두 고름"),
     ]
     for passed, what in ok:
         print("PASS" if passed else "FAIL", what, flush=True)

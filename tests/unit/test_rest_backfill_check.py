@@ -96,5 +96,71 @@ class GetTest(unittest.TestCase):
             rb.get = real
 
 
+def fake_get(pages):
+    """params → 행. pages는 (days_ago 없으면 0) → 행 목록 또는 예외."""
+    calls = []
+
+    def get(params):
+        calls.append(params)
+        if params.get("count") == 1:
+            return [{"trade_date_utc": "2026-12-15"}]
+        v = pages[params.get("days_ago", 0)]
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    return get, calls
+
+
+class OfficialTest(unittest.TestCase):
+    def run_official(self, pages, lo, hi):
+        get, calls = fake_get(pages)
+        real = rb.get
+        rb.get = get
+        try:
+            return rb.official("KRW-X", ms(lo), ms(hi)), calls
+        finally:
+            rb.get = real
+
+    def test_older_than_seven_days_is_unverified_without_asking(self):
+        # 12-15 기준 12-07은 8일 전: 업비트가 400을 줘 검사 전체가 멈추던 날
+        day = {
+            "trade_date_utc": "2026-12-08",
+            "timestamp": ms("2026-12-08T00:00:01"),
+            "sequential_id": 1,
+            "trade_price": "1",
+            "trade_volume": "1",
+        }
+        (out, unv), calls = self.run_official(
+            {7: [day]}, "2026-12-07T23:00:00", "2026-12-08T00:00:02"
+        )
+        self.assertEqual(unv, ["2026-12-07"])
+        self.assertEqual(list(out), [1])
+        self.assertNotIn(8, [c.get("days_ago") for c in calls])
+
+    def test_404_while_paging_is_whole_market_unverified(self):
+        (out, unv), _ = self.run_official(
+            {0: rb.Gone("KRW-X")}, "2026-12-15T00:00:00", "2026-12-15T00:10:00"
+        )
+        self.assertEqual((out, unv), ({}, ["404"]))
+
+
+class HelperTest(unittest.TestCase):
+    def test_parse_utc_converts_offset(self):
+        self.assertEqual(
+            rb.parse_utc("2026-12-15T09:00:00+09:00"),
+            dt.datetime(2026, 12, 15, 0, 0, tzinfo=dt.timezone.utc),
+        )
+        self.assertEqual(
+            rb.parse_utc("2026-12-15T09:00:00"),
+            dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.timezone.utc),
+        )
+
+    def test_keep_days_drops_only_unverified_days(self):
+        rows = {1: "a", 2: "b", 3: "c"}
+        days = {1: "2026-12-12", 2: "2026-12-13", 3: "2026-12-14"}
+        self.assertEqual(rb.keep_days(rows, days, {"2026-12-13"}), {1: "a", 3: "c"})
+
+
 if __name__ == "__main__":
     unittest.main()

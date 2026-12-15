@@ -217,6 +217,25 @@ class SSHOutputTest(unittest.TestCase):
         channel.recv_exit_status.assert_not_called()
 
 
+class OpenChannelTest(unittest.TestCase):
+    def test_keepalive_set_before_session(self):
+        client = MagicMock()
+        ch = dc.open_channel(client)
+        transport = client.get_transport.return_value
+        transport.set_keepalive.assert_called_once_with(dc.KEEPALIVE_S)
+        self.assertIs(ch, transport.open_session.return_value)
+
+    def test_missing_or_dead_transport_is_retryable(self):
+        client = MagicMock()
+        client.get_transport.return_value = None
+        with self.assertRaises(dc.BatchRetryable):
+            dc.open_channel(client)
+        client.get_transport.return_value = MagicMock()
+        client.get_transport.return_value.is_active.return_value = False
+        with self.assertRaises(dc.BatchRetryable):
+            dc.open_channel(client)
+
+
 class RetryKindTest(unittest.TestCase):
     def channel(self, code):
         from contextlib import nullcontext
@@ -230,7 +249,8 @@ class RetryKindTest(unittest.TestCase):
     def test_data_fail_is_not_retried_infra_is(self):
         with self.assertRaises(dc.BatchFailed):
             dc.execute_channel(self.channel(1), "compact", "2026-12-03")
-        for code in (2, 3, 4, 143):
+        # -1: 연결이 끊겨 종료 코드를 못 받음(keepalive로 끊긴 경우)
+        for code in (-1, 2, 3, 4, 143):
             with self.subTest(code=code), self.assertRaises(dc.BatchRetryable):
                 dc.execute_channel(self.channel(code), "compact", "2026-12-03")
         self.assertFalse(issubclass(dc.BatchRetryable, dc.BatchFailed))

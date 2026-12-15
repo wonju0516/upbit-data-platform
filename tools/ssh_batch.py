@@ -60,6 +60,9 @@ def main(stream=None, execute=os.execv) -> int:
     stream = sys.stdin if stream is None else stream
     try:
         raw = stream.readline(4098)
+        # 요청은 JSON 한 줄뿐이다. 뒤에 무엇이 더 오면 받지 않는다(14 T-045)
+        if stream.read(1):
+            raise ValueError("요청 뒤에 다른 입력")
         args = request_args(raw)
     except (ValueError, TypeError):
         print("허용하지 않는 배치 요청", file=sys.stderr)

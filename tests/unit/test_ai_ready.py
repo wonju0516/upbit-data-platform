@@ -183,3 +183,13 @@ class DayTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplaceWhereTest(unittest.TestCase):
+    def test_bounds_carry_utc_offset(self):
+        lo, hi = ar.day_bounds(date(2026, 12, 14))
+        self.assertEqual(
+            ar.replace_where(lo, hi),
+            "minute_start >= TIMESTAMP '2026-12-14 00:00:00+00:00' "
+            "AND minute_start < TIMESTAMP '2026-12-15 00:00:00+00:00'",
+        )

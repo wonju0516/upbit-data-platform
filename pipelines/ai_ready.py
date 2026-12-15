@@ -122,6 +122,15 @@ def in_day(r: dict, day: date) -> bool:
     return lo <= r["minute_start"] < hi
 
 
+def replace_where(lo, hi) -> str:
+    """그날 UTC 0~24시만 바꾸는 조건. 시간대를 글에 박아 세션 시간대와 상관없게 한다.
+
+    전에는 KST 글자로 써 run_checks의 세션 시간대(Asia/Seoul)에 기댔다(14 T-045).
+    """
+    u_lo, u_hi = (x.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S+00:00") for x in (lo, hi))
+    return f"minute_start >= TIMESTAMP '{u_lo}' AND minute_start < TIMESTAMP '{u_hi}'"
+
+
 def record(r: dict, day_checked: bool) -> tuple:
     """사전 타입으로 한 행. 값이 없으면 None."""
     out = []
@@ -261,9 +270,7 @@ def main() -> int:
     w = df.write.format("delta").mode("overwrite")
     # 이미지에 delta 파이썬 꾸러미가 없어 JVM 쪽으로 묻는다
     if spark._jvm.io.delta.tables.DeltaTable.isDeltaTable(spark._jsparkSession, path):
-        # 세션 시간대(run_checks: Asia/Seoul) 문자열로 그날 UTC 0~24시만 바꾼다
-        k_lo, k_hi = (x.astimezone(KST).strftime("%Y-%m-%d %H:%M:%S") for x in (lo, hi))
-        w = w.option("replaceWhere", f"minute_start >= '{k_lo}' AND minute_start < '{k_hi}'")
+        w = w.option("replaceWhere", replace_where(lo, hi))
     w.save(path)
     print(
         f"PASS ai_ready {TABLE} {day} rows={n} checked={a.checked} source_versions={src} "

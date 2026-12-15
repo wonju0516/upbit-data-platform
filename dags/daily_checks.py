@@ -133,6 +133,21 @@ def failure_request(url: str, message: str) -> urllib.request.Request:
     )
 
 
+# PC가 소리 없이 끊기면(전원·Tailscale 경로, FIN 없음) 읽기가 실행 시간 제한(4시간)까지 걸린다.
+# 30초마다 keepalive를 보내 죽은 연결이면 TCP 재전송 제한 뒤 끊겨 재시도로 간다(14 T-045).
+# 읽기 시간 제한은 두지 않는다: contract는 몇십 분 동안 PASS/FAIL 줄만 찍는다.
+KEEPALIVE_S = 30
+
+
+def open_channel(client):
+    """SSH 연결에서 세션을 연다. 연결이 없으면 재시도 대상."""
+    transport = client.get_transport()
+    if transport is None or not transport.is_active():
+        raise BatchRetryable("PC SSH 연결이 열려 있지 않음(인프라, 재시도 대상)")
+    transport.set_keepalive(KEEPALIVE_S)
+    return transport.open_session()
+
+
 def execute_channel(channel, job: str, day: str) -> None:
     """SSH 출력·종료 처리를 Airflow 없이 시험한다. 어떤 실패에도 채널을 닫는다."""
     try:
@@ -183,7 +198,7 @@ else:
         hook = SSHHook(ssh_conn_id="upbit_batch", cmd_timeout=None)
         # 서버 강제 진입점이 JSON만 파싱한다. 셸/경로를 원격 요청에 넣지 않는다.
         with hook.get_conn() as client:
-            channel = client.get_transport().open_session()
+            channel = open_channel(client)
             try:
                 execute_channel(channel, job, day)
             except BatchFailed as e:  # 데이터 FAIL은 재시도하지 않고 바로 실패
