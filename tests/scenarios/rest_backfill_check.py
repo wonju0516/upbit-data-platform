@@ -129,9 +129,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lake", required=True)
     ap.add_argument("--since", required=True, help="이 UTC 시각 뒤에 시작한 공백(ISO)")
+    ap.add_argument(
+        "--until", default="", help="이 UTC 시각 전에 시작한 공백만(ISO, 비우면 끝까지)"
+    )
     ap.add_argument("--min-gap-s", type=int, default=600)
     a = ap.parse_args()
     since = dt.datetime.fromisoformat(a.since).replace(tzinfo=dt.timezone.utc)
+    until = dt.datetime.fromisoformat(a.until).replace(tzinfo=dt.timezone.utc) if a.until else None
     spark = SparkSession.builder.appName("rest-backfill-check").getOrCreate()
     path = f"{a.lake}/delta/silver"
     gaps = (
@@ -143,6 +147,7 @@ def main() -> int:
             & (F.col("gap_start") >= F.lit(since))
             & (F.col("gap_ms") >= a.min_gap_s * 1000)
         )
+        .where(F.lit(True) if not a.until else F.col("gap_start") < F.lit(until))
         .select("gap_start", "gap_end", "reason", "backfilled_trades", "backfill_failed_markets")
         .orderBy("gap_start")
         .collect()
@@ -180,6 +185,7 @@ def main() -> int:
         markets = sorted(listed | {r.market for r in rows.select("market").distinct().collect()})
         g_res = defaultdict(int)
         samples, unverified = [], []
+        by_market = defaultdict(dict)
         for m in markets:
             off, unv = official(m, lo, hi)
             if unv:
@@ -189,11 +195,16 @@ def main() -> int:
                 silver[r.sequential_id] = (r.price, r.volume)
                 if r.source == "upbit_rest":
                     rest_ids.add(r.sequential_id)
-            c = compare(off, silver, rest_ids)
             g_res["official"] += len(off)
             g_res["rest_rows"] += len(rest_ids)
+            if unv:  # 공식과 맞출 수 없음(404·날짜 밀림): 남음으로 세지 않고 따로
+                g_res["unverified_rest_rows"] += len(rest_ids)
+                continue
+            c = compare(off, silver, rest_ids)
             for k in ("missing", "differ", "extra"):
                 g_res[k] += len(c[k])
+                if c[k]:
+                    by_market[k][m] = len(c[k])
                 if c[k] and len(samples) < 10:
                     samples.append([m, k, c[k][:3]])
         rows.unpersist()
@@ -205,11 +216,12 @@ def main() -> int:
             "markets": len(markets),
             **g_res,
             "unverified": unverified,
+            "by_market": by_market,
             "samples": samples,
         }
         print("GAP " + json.dumps(res, ensure_ascii=False, default=str), flush=True)
         results.append(res)
-        for k in ("official", "rest_rows", "missing", "differ", "extra"):
+        for k in ("official", "rest_rows", "missing", "differ", "extra", "unverified_rest_rows"):
             total[k] += g_res[k]
         total["unverified"] += len(unverified)
     print("RESULT " + json.dumps({"gaps": len(results), **total}), flush=True)

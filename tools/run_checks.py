@@ -230,7 +230,12 @@ def job_args(job: str, a) -> list[str]:
         return ["/tests/scenarios/gold_conflict_cases.py", f"--lake={LAKE}"]
     if job == "rest-backfill-check":
         # 운영 Silver는 읽기만, REST 보충분을 공식 체결과 비교(14 T-024)
-        return ["/tests/scenarios/rest_backfill_check.py", f"--lake={LAKE}", f"--since={a.since}"]
+        until = getattr(a, "until", "")
+        return [
+            "/tests/scenarios/rest_backfill_check.py",
+            f"--lake={LAKE}",
+            f"--since={a.since}",
+        ] + ([f"--until={until}"] if until else [])
     if job == "bronze":
         return ["/app/pipelines/bronze_check.py", f"--lake={LAKE}"]
     if job == "silver":
@@ -418,6 +423,7 @@ def main_locked(argv: list[str] | None = None) -> int:
     ap.add_argument("--markets", type=int, default=0, help="ml-build: 후보 마켓 수(0이면 기본 15)")
     ap.add_argument("--select-until", default="", help="ml-build: 후보 마켓 고르기 끝 날짜(UTC)")
     ap.add_argument("--since", default="", help="rest-backfill-check: 이 UTC 시각 뒤 보충만(ISO)")
+    ap.add_argument("--until", default="", help="rest-backfill-check: 이 UTC 시각 전 공백만(ISO)")
     ap.add_argument(
         "--out", default="", help="기록 파일 이름 앞부분 (기본 data/probes/checks_<날짜>_<시각>)"
     )

@@ -95,6 +95,9 @@ class RunChecksTest(unittest.TestCase):
         self.assertEqual(rc.job_args("ml-spark-gbt", a)[1], "--data=/ml-out/ds-20261207-0700")
         a.since = "2026-12-07T05:01:00"
         self.assertEqual(rc.job_args("rest-backfill-check", a)[-1], "--since=2026-12-07T05:01:00")
+        a.until = "2026-12-10T12:00:00"
+        self.assertEqual(rc.job_args("rest-backfill-check", a)[-1], "--until=2026-12-10T12:00:00")
+        a.until = ""
         self.assertIn("C:\\repo\\tests:/tests:ro", rc.docker_cmd("C:\\repo", []))
         for job in ("recon", "recon-cases"):
             cmd = rc.docker_cmd("C:\\repo", rc.job_args(job, a))
