@@ -257,6 +257,9 @@ def job_args(job: str, a) -> list[str]:
     if job == "gold-conflict-cases":
         # 다시 계산이 다른 날 칸의 실시간 MERGE와 부딪히는지(14 T-039). 운영 Gold는 속성만 읽음
         return ["/tests/scenarios/gold_conflict_cases.py", f"--lake={LAKE}"]
+    if job == "gold-idem-cases":
+        # 다시 계산·합치기를 두 번 돌려도 같은지(notes/09 5절 4번). 운영 Gold·Silver는 읽기만
+        return ["/tests/scenarios/gold_idempotency_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
     if job == "rest-backfill-check":
         # 운영 Silver는 읽기만, REST 보충분을 공식 체결과 비교(14 T-024)
         until = getattr(a, "until", "")
@@ -419,6 +422,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "silver-replay",
             "gold-dv-cases",
             "gold-conflict-cases",
+            "gold-idem-cases",
             "rest-backfill-check",
             "compact",
             "recon_candles",
