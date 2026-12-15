@@ -51,11 +51,18 @@ SAMPLE = 100  # 지연을 잴 때 칸마다 볼 최근 메시지 수
 RECON_DIR = os.environ.get("RECON_DIR", "/app/data/recon")
 # 운영 PC에서 조사·시험을 돌리는 동안의 표시 (tools/work_mark.py가 씀, 09 경보 운영 규칙)
 WORK_FILE = os.environ.get("WORK_FILE", "/app/data/ops/work.json")
+# PC 운영 장치가 남기는 파일(14 T-011 frag-guard 30초마다, T-040 메모리 기록 작업 5초마다).
+# 멈추거나 실패해도 로그에만 남아 몰랐다(13 C-076) → 나이·오류를 경보로 낸다.
+# 파일이 없으면 나이 OPS_MISSING_S
+FRAG_FILE = os.environ.get("FRAG_FILE", "/app/data/ops/frag.json")
+WIN_MEM_FILE = os.environ.get("WIN_MEM_FILE", "/app/data/ops/win_mem.txt")
+OPS_MISSING_S = 10**9
 RECON_DAYS = 7
 RECON_KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "gap_minutes")
 LAYERS = ("bronze", "silver", "gold")
 SOURCES = (
     "ingest",
+    "ops",
     "host",
     "kafka",
     "stream",
@@ -74,7 +81,9 @@ MARKET_TOPIC = "upbit.market.raw"
 MARKET_GONE_MS = 900_000
 MARKET_WINDOW_MS = 86_400_000  # 바뀐 마켓을 찾는 기간이자 처음 켤 때 거슬러 읽는 범위
 # 경보로 띄워 두는 기간. Discord에는 처음 한 번 가므로,
-# 길게 두면 다음 변화 알림에 지난 변화가 다시 섞인다
+# 길게 두면 다음 변화 알림에 지난 변화가 다시 섞인다. 재는 기준은 사건 시각이 아니라 exporter가
+# 처음 알아챈 때다: 수집·폴링이 1시간 넘게 멈췄다 돌아오면 사건 시각은 이미 1시간 전이라
+# 한 번도 안 갔다(12-15 검토, 14 T-043)
 MARKET_ALERT_MS = 3_600_000
 VERSION = re.compile(r"^(\d{20})\.json$")
 
@@ -114,7 +123,8 @@ def classify_changes(gone, new):
     """
     out, renamed = [], set()
     for m, v in sorted(gone.items()):
-        twin = [n for n, w in new.items() if v[3] and w[3] == v[3]]
+        # 자기 자신은 빼야 한다: 24시간 안에 상장했다 빠진 마켓은 gone·new 둘 다라 자기와 짝이 됐다
+        twin = [n for n, w in new.items() if n != m and v[3] and w[3] == v[3]]
         if len(twin) == 1:
             # 시각은 새 코드가 처음 보인 때(옛 코드 마지막 때가 아니라): 그때서야 알 수 있다
             out.append((m, "renamed", f"이름 변경 → {twin[0]}", max(v[1], new[twin[0]][0])))
@@ -164,25 +174,41 @@ def load_market_state(path):
     return d
 
 
-def save_market_state(path, saved_ms, markets, events):
+def save_market_state(path, saved_ms, markets, events, first=None):
     tmp = path + ".tmp"
+    d = {"saved_ms": saved_ms, "markets": markets, "events": events}
+    if first is not None:
+        d["first"] = [[m, k, ms] for (m, k), ms in sorted(first.items())]
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"saved_ms": saved_ms, "markets": markets, "events": events}, f)
+        json.dump(d, f)
     os.replace(tmp, path)
 
 
-def market_change_labels(seen, since_ms, now_ms, extra=()):
-    """경보 라벨(최근 MARKET_ALERT_MS 안의 변화만). 'name'은 Out.add 인자라 한글 이름은 korean.
+def market_change_labels(seen, since_ms, now_ms, extra=(), first=None, seed=False):
+    """경보 라벨(알아챈 뒤 MARKET_ALERT_MS 안의 변화만). 'name'은 Out.add 인자라 한글 이름은 korean.
 
     extra는 gap_changes가 찾은 멈춘 동안의 변화 [(마켓, 종류, 설명, 시각 ms, 한글 이름)].
+    first는 {(마켓, 종류): 처음 알아챈 ms}로 이 함수가 고친다(창에서 빠진 변화는 지움). 없으면
+    사건 시각으로 잰다. seed면 처음 보는 변화를 사건 시각으로 둔다: 저장된 first가 없는 첫 실행에
+    지난 24시간 변화가 모두 새로 알림이 가지 않게.
     """
     rows = [
         (code, kind, what, at, seen[code][3])
         for code, kind, what, at in market_changes(seen, since_ms, now_ms)
     ]
-    done = {r[0] for r in rows}
-    rows += [tuple(e) for e in extra if e[0] not in done]
-    rows = [r for r in rows if now_ms - r[3] < MARKET_ALERT_MS]
+    # 같은 마켓의 다른 변화(예: 상장 뒤 빠짐)는 따로 둔다. 마켓만으로 거르면 새 변화가 가려졌다
+    done = {(r[0], r[1]) for r in rows}
+    rows += [tuple(e) for e in extra if (e[0], e[1]) not in done]
+    if first is None:
+        start = {(r[0], r[1]): r[3] for r in rows}
+    else:
+        live = {(r[0], r[1]) for r in rows}
+        for k in [k for k in first if k not in live]:
+            del first[k]
+        for r in rows:
+            first.setdefault((r[0], r[1]), r[3] if seed else now_ms)
+        start = first
+    rows = [r for r in rows if now_ms - start[(r[0], r[1])] < MARKET_ALERT_MS]
     return [
         {
             "market": code,
@@ -317,6 +343,8 @@ class Exporter:
         self.mk = {}  # 마켓 → [처음 본 ms, 마지막 본 ms, 유의 표시, 한글 이름]
         self.mk_gap = []  # 멈춘 동안 바뀐 마켓(gap_changes), 24시간 알린다
         self.mk_loaded = False  # 저장해 둔 목록과 한 번 비교했는지
+        self.mk_first = {}  # (마켓, 종류) → 처음 알아챈 ms. 경보 1시간을 여기서 잰다(14 T-043)
+        self.mk_seed = True  # 저장된 mk_first가 없으면 첫 계산은 사건 시각으로 둔다
 
     def ingest(self, out):
         state_path = os.path.join(INGEST_DIR, "producer-a-state.json")
@@ -643,8 +671,14 @@ class Exporter:
                 "upbit_market_listed",
                 sum(latest - v[1] < MARKET_GONE_MS for v in self.mk.values()),
             )
-        for labels in market_change_labels(self.mk, self.mk_since, now, self.mk_gap):
+        before = dict(self.mk_first)
+        for labels in market_change_labels(
+            self.mk, self.mk_since, now, self.mk_gap, self.mk_first, self.mk_seed
+        ):
             out.add("upbit_market_change_info", 1, **labels)
+        self.mk_seed = False
+        if self.mk_first != before:
+            self.save_market(now)  # 다시 켜도 같은 변화를 또 알리지 않게 바로 남긴다
 
     def market_state(self, now):
         """처음 목록을 읽으면 저장해 둔 목록과 한 번 비교하고, 그 뒤로는 지금 목록을 저장한다."""
@@ -658,11 +692,35 @@ class Exporter:
                 self.mk_gap = gap_changes(present(st["markets"]), present(self.mk), now)
             elif st:
                 self.mk_gap = [tuple(e) for e in st.get("events") or []]
+            if st and isinstance(st.get("first"), list):
+                self.mk_first = {(m, k): ms for m, k, ms in st["first"]}
+                self.mk_seed = False
         self.mk_gap = [e for e in self.mk_gap if now - e[3] < MARKET_WINDOW_MS]
+        self.save_market(now)
+
+    def save_market(self, now):
         try:
-            save_market_state(MARKET_STATE, now, present(self.mk), self.mk_gap)
+            save_market_state(MARKET_STATE, now, present(self.mk), self.mk_gap, self.mk_first)
         except OSError:
             pass  # 저장 못 해도 지금 경보는 낸다(다음에 다시 켤 때만 비교 못 함)
+
+    def ops(self, out):
+        """PC 운영 장치 파일의 나이와 frag-guard 오류(14 T-011·T-040, 13 C-076)."""
+        now = time.time()
+        for name, path in (("frag", FRAG_FILE), ("win_mem", WIN_MEM_FILE)):
+            try:
+                age = now - os.path.getmtime(path)
+            except OSError:
+                age = OPS_MISSING_S
+            out.add("upbit_ops_file_age_seconds", round(age), file=name)
+        try:
+            with open(FRAG_FILE, encoding="utf-8") as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            rec = {"error": "frag.json을 못 읽음"}
+        out.add("upbit_frag_guard_error", int("error" in rec), file="frag")
+        if "after" in rec:
+            out.add("upbit_frag_free_blocks", rec["after"])
 
     def queries(self, out):
         """쿼리별로 시작한 배치와 끝낸 배치 번호. 끝낸 시각이 오래되면 멈춘 것이다."""

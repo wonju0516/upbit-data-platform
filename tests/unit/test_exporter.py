@@ -371,8 +371,9 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (39, 12)
-        )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀
+            (len(rules), len(urgent)), (40, 12)
+        )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀,
+        # 12-15 운영 장치
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 
@@ -496,6 +497,8 @@ class MarketGapTest(unittest.TestCase):
             ex.save_market_state(path, 5, {"KRW-BTC": [0, 5, False, "비트코인"]}, [])
             st = ex.load_market_state(path)
             self.assertEqual((st["saved_ms"], list(st["markets"])), (5, ["KRW-BTC"]))
+            ex.save_market_state(path, 6, {}, [], {("KRW-X", "removed"): 7})
+            self.assertEqual(ex.load_market_state(path)["first"], [["KRW-X", "removed", 7]])
             with open(path, "w") as f:
                 f.write("{깨짐")
             self.assertIsNone(ex.load_market_state(path))
@@ -532,6 +535,57 @@ class MarketGapTest(unittest.TestCase):
             st = ex.load_market_state(path)
             self.assertEqual(st["saved_ms"], 103 * self.H)
             self.assertEqual([x[0] for x in st["events"]], ["KRW-MANTRA"])
+
+
+class OpsTest(unittest.TestCase):
+    """PC 운영 장치(frag-guard·메모리 기록) 파일이 낡거나 오류면 지표로(13 C-076, 14 T-040)."""
+
+    def run_ops(self, files):
+        import os
+        import tempfile
+        import time
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            frag, mem = f"{d}/frag.json", f"{d}/win_mem.txt"
+            for path, (text, age) in zip((frag, mem), files):
+                if text is None:
+                    continue
+                with open(path, "w") as f:
+                    f.write(text)
+                os.utime(path, (time.time() - age, time.time() - age))
+            out = ex.Out()
+            with (
+                mock.patch.object(ex, "FRAG_FILE", frag),
+                mock.patch.object(ex, "WIN_MEM_FILE", mem),
+            ):
+                ex.Exporter().ops(out)
+        return "\n".join(out.lines)
+
+    def test_fresh_ok(self):
+        text = self.run_ops([('{"ts": 1, "after": 40, "action": "ok"}', 5), ("x", 2)])
+        self.assertIn('upbit_ops_file_age_seconds{file="frag"} 5', text)
+        self.assertIn('upbit_frag_guard_error{file="frag"} 0', text)
+        self.assertIn("upbit_frag_free_blocks 40", text)
+
+    def test_error_and_missing_file(self):
+        text = self.run_ops([('{"ts": 1, "error": "Permission denied"}', 1), (None, 0)])
+        self.assertIn('upbit_frag_guard_error{file="frag"} 1', text)
+        self.assertIn(f'upbit_ops_file_age_seconds{{file="win_mem"}} {ex.OPS_MISSING_S}', text)
+
+    def test_broken_frag_is_error(self):
+        self.assertIn(
+            'upbit_frag_guard_error{file="frag"} 1', self.run_ops([("{깨짐", 1), ("x", 1)])
+        )
+
+    def test_rule_watches_ops_files(self):
+        rules = (
+            Path(__file__).resolve().parents[2]
+            / "docker/monitor/grafana/provisioning/alerting/rules.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("uid: ops-guard", rules)
+        for expr in ('upbit_ops_file_age_seconds{file=\\"frag\\"}', "upbit_frag_guard_error"):
+            self.assertIn(expr, rules)
 
 
 class MarketChangeTest(unittest.TestCase):
@@ -584,6 +638,59 @@ class MarketChangeTest(unittest.TestCase):
         }
         labels = ex.market_change_labels(seen, 0, self.NOW)
         self.assertEqual([(x["market"], x["kind"]) for x in labels], [("KRW-CPOOL", "renamed")])
+
+    def test_change_seen_late_still_alerts_for_an_hour(self):
+        # 12-15 검토: 수집이 2시간 멈췄다 돌아오면 빠진 마켓의 사건 시각(마지막 본 때)이 이미
+        # 2시간 전이라 사건 시각으로 재면 한 번도 안 간다. 처음 알아챈 때부터 1시간 띄운다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-X": [0, self.NOW - 2 * self.H, False, "엑스"],
+        }
+        self.assertEqual(ex.market_change_labels(seen, 0, self.NOW), [])  # 예전 방식
+        first = {}
+        got = ex.market_change_labels(seen, 0, self.NOW, (), first)
+        self.assertEqual([x["market"] for x in got], ["KRW-X"])
+        self.assertEqual(first, {("KRW-X", "removed"): self.NOW})
+        later = ex.market_change_labels(seen, 0, self.NOW + self.H - 1, (), first)
+        self.assertEqual([x["market"] for x in later], ["KRW-X"])
+        gone = ex.market_change_labels(seen, 0, self.NOW + self.H, (), first)
+        self.assertEqual(gone, [])
+
+    def test_seed_uses_event_time_so_restart_does_not_realert(self):
+        # 저장된 first가 없는 첫 실행: 지난 24시간 변화가 모두 새로 가지 않게 사건 시각으로 둔다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-X": [0, self.NOW - 2 * self.H, False, "엑스"],
+        }
+        first = {}
+        self.assertEqual(ex.market_change_labels(seen, 0, self.NOW, (), first, seed=True), [])
+        self.assertEqual(first, {("KRW-X", "removed"): self.NOW - 2 * self.H})
+
+    def test_first_drops_changes_out_of_window(self):
+        first = {("KRW-OLD", "removed"): 1}
+        ex.market_change_labels(
+            {"KRW-BTC": [0, self.NOW, False, "비트코인"]}, 0, self.NOW, (), first
+        )
+        self.assertEqual(first, {})
+
+    def test_other_change_of_same_market_is_not_hidden(self):
+        # 같은 마켓의 옛 변화가 있어도 멈춘 동안 찾은 다른 종류의 변화는 따로 간다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-NEW": [25 * self.H, self.NOW, False, "새"],
+        }
+        extra = [("KRW-NEW", "removed", "목록에서 빠짐(이유 모름)", self.NOW, "새")]
+        got = ex.market_change_labels(seen, 0, self.NOW, extra, {})
+        self.assertIn(("KRW-NEW", "removed"), [(x["market"], x["kind"]) for x in got])
+
+    def test_listed_then_removed_is_not_rename_to_itself(self):
+        # 24시간 안에 상장했다 빠진 마켓은 gone·new 둘 다 — 자기와 짝지어 '이름 변경'이 됐다
+        seen = {
+            "KRW-BTC": [0, self.NOW, False, "비트코인"],
+            "KRW-X": [25 * self.H, self.NOW - 20 * 60_000, False, "엑스"],
+        }
+        kinds = {(m, k) for m, k, *_ in ex.market_changes(seen, self.SINCE, self.NOW)}
+        self.assertEqual(kinds, {("KRW-X", "removed"), ("KRW-X", "listed")})
 
     def test_removed_without_warning_is_unknown(self):
         seen = {

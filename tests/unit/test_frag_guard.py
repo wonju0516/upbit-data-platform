@@ -20,16 +20,38 @@ BUDDY = "\n".join(
 
 class FreeBlocksTest(unittest.TestCase):
     def test_counts_order7_and_bigger_in_order7_units(self):
-        # DMA: order8 1(=2) + order9 1(=4) + order10 3(=24) = 30
-        # DMA32: 0, Normal: 12 + order9 1(=4) = 16
-        self.assertEqual(fg.free_blocks(BUDDY), 46)
+        # DMA32: 0, Normal: 12 + order9 1(=4) = 16. DMA(30칸)는 세지 않음
+        self.assertEqual(fg.free_blocks(BUDDY), 16)
+
+    def test_dma_only_free_is_not_enough(self):
+        # 12-15 검토: DMA만 칸이 있고 일반 할당 zone이 0이면 연결이 실패하는데
+        # 46칸으로 보여 조치 안 함
+        text = "\n".join(
+            [
+                "Node 0, zone      DMA  1 1 1 0 2 1 1 0 1 1 3",
+                "Node 0, zone    DMA32  42992 9883 3912 1268 642 295 59 0 0 0 0",
+                "Node 0, zone   Normal  24557 11504 6262 2801 525 158 41 0 0 0 0",
+            ]
+        )
+        self.assertEqual(fg.free_blocks(text), 0)
+        self.assertEqual(fg.decide(fg.free_blocks(text), 1000.0, None), "drop")
 
     def test_fragmented_is_zero(self):
         text = "Node 0, zone   Normal  100 50 20 5 1 0 0 0 0 0 0\n"
         self.assertEqual(fg.free_blocks(text), 0)
 
-    def test_ignores_other_lines(self):
-        self.assertEqual(fg.free_blocks("garbage\n\n"), 0)
+    def test_no_zone_is_error_not_zero(self):
+        # 0으로 보면 멀쩡한 커널에 30초마다 모으기·10분마다 캐시 비우기를 한다
+        with self.assertRaises(ValueError):
+            fg.free_blocks("garbage\n\n")
+        with self.assertRaises(ValueError):
+            fg.free_blocks("Node 0, zone      DMA  1 1 1 0 2 1 1 0 1 1 3\n")
+
+    def test_short_or_bad_line_is_error(self):
+        with self.assertRaises(ValueError):
+            fg.free_blocks("Node 0, zone   Normal  1 2 3\n")
+        with self.assertRaises(ValueError):
+            fg.free_blocks("Node 0, zone   Normal  1 2 3 4 5 6 7 x 0 0 0\n")
 
 
 class DecideTest(unittest.TestCase):
