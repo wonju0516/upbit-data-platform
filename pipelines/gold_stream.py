@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -140,7 +141,13 @@ def started_at(spark, lake: str) -> datetime:
     return _started[lake]
 
 
-def write_range(spark, table: str, lake: str, dic, lo, hi, by: str, replace: bool) -> None:
+def write_range(
+    spark, table: str, lake: str, dic, lo, hi, by: str, replace: bool, target: str = ""
+) -> None:
+    """[lo, hi)를 Silver에서 다시 만들어 MERGE. target이 있으면 그 lake의 표에 쓴다(WAP 임시 표).
+
+    차원·직전 분은 늘 lake(운영)에서 읽는다. 실시간 스트림은 target 없이 부른다.
+    """
     from pyspark.sql import functions as F
 
     last = (hi - timedelta(microseconds=1)).date()
@@ -170,7 +177,97 @@ def write_range(spark, table: str, lake: str, dic, lo, hi, by: str, replace: boo
         f"AND t.minute_start < timestamp_seconds({int(hi.timestamp())})"
     )
     names, keys = cols(dic, table), cols(dic, table, "K")
-    merge(spark, df, table, lake, names, keys, span, span if replace else "")
+    merge(spark, df, table, target or lake, names, keys, span, span if replace else "")
+
+
+# 다시 계산 WAP(notes/09 4절): 임시 표에 쓰고(Write) 검사하고(Audit)
+# 통과하면 그날 칸만 바꾼다(Publish).
+# 검사에 걸리면 운영 표는 그대로 두고 실패로 끝난다(일일 배치 실패 알림).
+STAGING = "staging"
+
+
+def staging_lake(lake: str, run: str) -> str:
+    return f"{lake}/{STAGING}/recompute_{run}"
+
+
+def decide(problems: list, same: bool) -> str:
+    """refused: 검사에 걸림, same: 운영과 같아 바꿀 것 없음, publish: 그날 칸을 바꿈."""
+    if problems:
+        return "refused"
+    return "same" if same else "publish"
+
+
+def day_sum(df, day: date) -> tuple:
+    """그날 칸의 (행 수, 모든 칸 xxhash64 합). compact.py --verify와 같은 방식."""
+    from pyspark.sql import functions as F
+
+    d = df.where(F.col("event_date") == F.lit(day))
+    h = F.xxhash64(*sorted(d.columns)).cast("decimal(38,0)")
+    return tuple(d.agg(F.count("*"), F.sum(h)).first())
+
+
+def audit(spark, lake: str, table: str, staged, day: date, dic) -> list[str]:
+    """임시 표 검사. 걸린 것의 설명 목록(비면 통과)."""
+    import gold_check as gc
+    from pyspark.sql import functions as F
+
+    problems = []
+    if sorted(staged.columns) != sorted(cols(dic, table)):
+        problems.append("칸이 데이터 사전과 다름")
+    if staged.where(F.col("event_date") != F.lit(day)).limit(1).count():
+        problems.append("그날 밖의 행이 있음")
+    d = staged.where(F.col("event_date") == F.lit(day))
+    if d.groupBy(*cols(dic, table, "K")).count().where("count > 1").limit(1).count():
+        problems.append("키 중복")
+    src = silver(spark, lake, FACTS[table]).where(F.col("event_date") == F.lit(day))
+    if table == "fact_candle_1m":  # G-010: Silver 체결 수·수량·대금 = 캔들 합
+        n, v, w = F.count("*"), F.sum("volume"), F.sum("notional")
+        want = gc.by_day(src, n, v, w).get(day)
+        got = gc.by_day(d.where("trade_count > 0"), F.sum("trade_count"), v, w).get(day)
+    else:  # G-012: Silver 호가 수 = snapshot_count 합
+        want = gc.by_day(src, F.count("*")).get(day)
+        got = gc.by_day(d, F.sum("snapshot_count")).get(day)
+    if want != got:
+        problems.append(f"G-010/G-012 Silver {want} != Gold {got}")
+    return problems
+
+
+def recompute_wap(
+    spark, table: str, lake: str, dic, day: date, run: str, before_audit=None
+) -> dict:
+    """그날을 임시 표에 다시 계산 → 검사 → 통과하고 달라졌으면 운영 표 그날 칸만 바꾼다.
+
+    before_audit는 시험용(임시 표를 일부러 망가뜨림).
+    """
+    from pyspark.sql import functions as F
+
+    lo = datetime(day.year, day.month, day.day, tzinfo=UTC)
+    stage = staging_lake(lake, run)
+    sp, prod = gold_path(stage, table), gold_path(lake, table)
+    jvm = spark._jvm.org.apache.hadoop.fs.Path(stage)
+    fs = jvm.getFileSystem(spark._jsc.hadoopConfiguration())
+    try:
+        spark.sql(ss.create_sql(sp, dic[table]))
+        # 운영 그날 칸을 그대로 옮긴 뒤 같은 MERGE를 하므로 revision은 바뀐 행만 오른다(G-007)
+        gold(spark, lake, table).where(F.col("event_date") == F.lit(day)).write.format(
+            "delta"
+        ).mode("append").save(sp)
+        write_range(
+            spark, table, lake, dic, lo, lo + timedelta(days=1), "daily_recompute", True, stage
+        )
+        if before_audit is not None:
+            before_audit(sp)
+        staged = spark.read.format("delta").load(sp)
+        problems = audit(spark, lake, table, staged, day, dic)
+        same = not problems and day_sum(staged, day) == day_sum(gold(spark, lake, table), day)
+        what = decide(problems, same)
+        if what == "publish":
+            staged.where(F.col("event_date") == F.lit(day)).write.format("delta").mode(
+                "overwrite"
+            ).option("replaceWhere", f"event_date = DATE'{day}'").save(prod)
+        return {"wap": what, "problems": problems}
+    finally:
+        fs.delete(jvm, True)
 
 
 _parts: dict[tuple[str, str], set[int]] = {}
@@ -252,7 +349,7 @@ def start(spark, table: str, lake: str, dic, trigger: dict):
     )
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--lake", required=True)
     ap.add_argument("--source", default="", help="Silver를 읽을 곳 (기본: --lake)")
@@ -275,13 +372,16 @@ def main() -> None:
         d = a.first
         while d <= a.last:
             t0 = time.time()
-            lo = datetime(d.year, d.month, d.day, tzinfo=UTC)
-            write_range(spark, t, a.lake, dic, lo, lo + timedelta(days=1), "daily_recompute", True)
+            res = recompute_wap(spark, t, a.lake, dic, d, f"{t}_{d}_{int(t0)}")
             n = gold(spark, a.lake, t).where(f"event_date = DATE'{d}'").count()
             out = {"table": t, "date": str(d), "rows": n, "seconds": round(time.time() - t0, 1)}
-            print(f"GOLD {json.dumps(out)}\n", end="", flush=True)
+            print(f"GOLD {json.dumps({**out, **res}, ensure_ascii=False)}\n", end="", flush=True)
+            if res["wap"] == "refused":
+                print(f"FAIL WAP 검사에 걸려 운영 표를 바꾸지 않음: {t} {d} {res['problems']}")
+                return 1
             d += timedelta(days=1)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

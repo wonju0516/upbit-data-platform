@@ -1,0 +1,61 @@
+"""gold_wap_cases.judge와 gold_stream.decide(WAP 판단, notes/09 5절 5번)."""
+
+import sys
+import types
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scenarios"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipelines"))
+# Spark 없는 단위 시험: test_gold_merge_sql과 같은 방식으로 무거운 모듈은 빈 모듈로 둔다
+for name in ("gold_transform", "silver_stream"):
+    sys.modules.setdefault(name, types.ModuleType(name))
+import gold_stream as gs  # noqa: E402
+import gold_wap_cases as gw  # noqa: E402
+
+GOOD = {
+    "A": {"wap": "publish", "fixed": True, "others_same": True, "staging_gone": True},
+    "B": {"wap": "same", "version_same": True, "staging_gone": True},
+    "C": {"wap": "refused", "problems": ["키 중복"], "version_same": True, "hash_same": True,
+          "staging_gone": True},
+    "D": {"wap": "refused", "problems": ["G-010/G-012 Silver 1 != Gold 2"], "version_same": True,
+          "hash_same": True, "staging_gone": True},
+}  # fmt: skip
+
+
+def with_(case, **kw):
+    r = {k: dict(v) for k, v in GOOD.items()}
+    r[case].update(kw)
+    return [ok for ok, _ in gw.judge(r)]
+
+
+class DecideTest(unittest.TestCase):
+    def test_refuse_same_publish(self):
+        self.assertEqual(gs.decide(["키 중복"], False), "refused")
+        self.assertEqual(gs.decide(["키 중복"], True), "refused")
+        self.assertEqual(gs.decide([], True), "same")
+        self.assertEqual(gs.decide([], False), "publish")
+
+    def test_staging_is_under_lake(self):
+        self.assertEqual(
+            gs.staging_lake("hdfs://x/lake", "r1"), "hdfs://x/lake/staging/recompute_r1"
+        )
+
+
+class JudgeTest(unittest.TestCase):
+    def test_all_good(self):
+        self.assertTrue(all(with_("A")))
+
+    def test_broken_result_published_fails(self):
+        # 망가진 임시 표가 반영되면(거절 안 함) 실패여야 한다
+        self.assertFalse(with_("C", wap="publish")[3])
+        self.assertFalse(with_("D", wap="publish", problems=[])[5])
+
+    def test_table_changed_after_refusal_fails(self):
+        self.assertFalse(with_("C", hash_same=False)[4])
+        self.assertFalse(with_("D", version_same=False)[6])
+
+    def test_no_op_publish_or_leftover_staging_fails(self):
+        self.assertFalse(with_("B", wap="publish")[2])
+        self.assertFalse(with_("A", fixed=False)[0])
+        self.assertFalse(with_("B", staging_gone=False)[7])
