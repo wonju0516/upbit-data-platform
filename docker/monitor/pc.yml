@@ -22,6 +22,22 @@ services:
       options: {max-size: "10m", max-file: "3"}
     restart: unless-stopped
 
+  # WSL 메모리 조각 감시(14 T-011). 512KB 연속 칸이 모자라면 모으고 캐시를 비운다. WSL 커널은 Docker VM과
+  # 같아 특권 컨테이너에서 /proc/sys/vm을 건드려야 한다(데이터는 읽지 않음). 끄기: docker compose -p upbit-monitor
+  # -f docker/monitor/pc.yml stop frag-guard
+  frag-guard:
+    image: upbit-collector:local
+    container_name: upbit-frag-guard
+    init: true
+    privileged: true
+    entrypoint: ["python", "/app/frag_guard.py"]
+    volumes:
+      - ./frag_guard.py:/app/frag_guard.py:ro
+      - ../../data/ops:/app/data/ops
+    mem_limit: 64m
+    logging: *log
+    restart: unless-stopped
+
   # 컨테이너별 메모리·CPU. 이름을 알려면 Docker 소켓이 필요해 읽기 전용으로 붙인다
   cadvisor:
     image: ghcr.io/google/cadvisor:0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
