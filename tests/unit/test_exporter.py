@@ -371,7 +371,7 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (41, 12)
+            (len(rules), len(urgent)), (42, 13)
         )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀,
         # 12-15 운영 장치·마켓 목록 멈춤
         for u in urgent:
@@ -613,6 +613,22 @@ class OpsTest(unittest.TestCase):
         text = self.run_ops([('{"ts": 1, "error": "Permission denied"}', 1), (None, 0)])
         self.assertIn('upbit_frag_guard_error{file="frag"} 1', text)
         self.assertIn(f'upbit_ops_file_age_seconds{{file="win_mem"}} {ex.OPS_MISSING_S}', text)
+
+    def test_win_mem_age_from_content(self):
+        # 12-15 후속 검토: 파일만 새로 쓰고 내용이 깨지면 메모리 감시가 못 읽는데 정상으로 보였다
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as d:
+            p = f"{d}/w.txt"
+            now = time.time()
+            with open(p, "w") as f:
+                f.write(f"{now - 7} 88")
+            self.assertAlmostEqual(ex.file_age("win_mem", p, now), 7, delta=0.01)
+            for bad in ("깨짐", f"{now} 0", f"{now} 101", ""):
+                with open(p, "w") as f:
+                    f.write(bad)
+                self.assertEqual(ex.file_age("win_mem", p, now), ex.OPS_MISSING_S, bad)
 
     def test_broken_frag_is_error(self):
         self.assertIn(

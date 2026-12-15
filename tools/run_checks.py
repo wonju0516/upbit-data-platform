@@ -34,6 +34,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mem_guard  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+import checked_days as cd  # noqa: E402
 import work_mark  # noqa: E402
 
 NATIVE_DOCKER = (
@@ -59,7 +62,7 @@ RETRIES = {"gold_recompute": 3}
 # ai_ready --checked(day_checked=true, 11 A-010)는 그날 이 검사들이 마지막으로 돈 결과가
 # 통과일 때만.
 # DAG 순서만 믿으면 Airflow `tasks test`·손 실행에서 검사 없이 true가 붙는다(12-15 검토, 14 T-044)
-CHECKED_BY = ("recon", "recon_candles", "contract")  # recon: 사용자 승인 12-15
+CHECKED_BY = cd.CHECKED_BY
 PROBES = Path("data/probes")
 RETRY_WAIT = 20
 # Windows-WSL 연결(T-011)이 끊기면 docker.exe 호출이 끝없이 기다린다(14 T-026).
@@ -145,41 +148,7 @@ def finished_before(day: str, now: datetime) -> date:
     return before
 
 
-# Gold 내용을 바꾸는 배치. 검사가 통과한 뒤에 돌았으면 그 통과는 옛 Gold의 것이다(12-15 후속 검토)
-GOLD_WRITERS = ("gold_recompute",)
-
-
-def job_ok(r) -> bool:
-    return isinstance(r, dict) and r.get("rc") == 0 and not r.get("FAIL") and not r.get("errors")
-
-
-def not_passed(day: str, jobs=CHECKED_BY, probes: Path | None = None) -> list[str]:
-    """이 날짜에 jobs가 마지막으로 돈 결과(data/probes/checks_<날짜>_*.json)가 통과가 아닌 것.
-
-    통과로 치지 않는 것: 결과가 없음, 실패, 같은 실행 안에 다른 실패가 있음(파일 code가 0이 아님),
-    그 통과보다 뒤에 Gold를 다시 쓴 배치(GOLD_WRITERS)가 돎. 순서는 수정 시각, 같으면 이름.
-    기본 이름(checks_<날짜>_*)만 본다: --out으로 다른 이름을 준 실행은 세지 않는다.
-    """
-    latest: dict = {}
-    wrote = -1
-    files = sorted(
-        (probes or PROBES).glob(f"checks_{day}_*.json"), key=lambda f: (f.stat().st_mtime, f.name)
-    )
-    for i, f in enumerate(files):
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            done = d.get("jobs") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-        if not isinstance(done, dict):
-            continue
-        clean = d.get("code") in (0, None)
-        for j in jobs:
-            if j in done:
-                latest[j] = (job_ok(done[j]) and clean, i)
-        if any(job_ok(done.get(w)) for w in GOLD_WRITERS):
-            wrote = i
-    return [j for j in jobs if not (j in latest and latest[j][0] and latest[j][1] > wrote)]
+job_ok, not_passed, GOLD_WRITERS = cd.job_ok, cd.not_passed, cd.GOLD_WRITERS
 
 
 def job_args(job: str, a) -> list[str]:
@@ -339,6 +308,7 @@ def docker_cmd(win_root: str, job: list[str], docker: str | None = None) -> list
         "-v", vol("docker/hadoop", "/opt/hadoop-conf"), "-v", vol("pipelines", "/app/pipelines"),
         "-v", vol("contracts", "/contracts"), "-v", vol("tests", "/tests"),
         "-v", vol("features", "/app/features"), "-v", vol("ml", "/app/ml"),
+        "-v", vol("data/probes", "/app/data/probes"),
         "-v", f"{host('data/recon')}:/recon:rw",
         "-v", f"{host('data/ml')}:/ml-out:rw",
         "--entrypoint", "/opt/spark/bin/spark-submit", "upbit-spark:local", *spark, *job,
@@ -348,6 +318,11 @@ def docker_cmd(win_root: str, job: list[str], docker: str | None = None) -> list
 def summarize(lines: list[str]) -> dict:
     count = {k: sum(1 for x in lines if re.match(rf"^{k}\b", x)) for k in ("PASS", "FAIL", "SKIP")}
     count["errors"] = sum(1 for x in lines if re.search(r"Traceback|Exception in thread", x))
+    # 다시 계산(WAP)이 운영 표를 실제로 바꿨는지.
+    # 안 바꿨으면 그 뒤에도 앞 검사 통과가 유효(checked_days)
+    gold = [x for x in lines if x.startswith("GOLD ") and '"wap"' in x]
+    if gold:
+        count["changed"] = any('"wap": "publish"' in x for x in gold)
     return count
 
 
@@ -496,11 +471,11 @@ def main_locked(argv: list[str] | None = None) -> int:
         if "vacuum" in a.jobs:
             job_args("vacuum", a)
         if a.checked:
-            if a.jobs != ["ai_ready"]:
-                raise ValueError(
-                    "--checked는 ai_ready 하나만 돌릴 때 씀(앞 검사는 따로 돌려 결과를 남김)"
-                )
-            bad = not_passed(a.date)
+            # ai_ready는 맨 끝에만. 같은 실행의 앞 검사는 돌린 뒤 결과 파일로 다시 본다
+            # (아래 실행 고리·컨테이너 안)
+            if a.jobs[-1] != "ai_ready" or "ai_ready" in a.jobs[:-1]:
+                raise ValueError("--checked는 ai_ready를 맨 끝에 둘 때만 씀")
+            bad = [j for j in not_passed(a.date) if j not in a.jobs]
             if bad:
                 raise ValueError(
                     f"{a.date} {', '.join(bad)} 통과 기록이 없어 day_checked=true를 못 붙임"
@@ -547,6 +522,11 @@ def main_locked(argv: list[str] | None = None) -> int:
             return code
         with open(f"{out}.log", "a", encoding="utf-8") as log:
             for job in a.jobs:
+                if job == "ai_ready" and a.checked and not_passed(a.date):
+                    print(f"FAIL ai_ready: {a.date} 검사 통과 기록 없음 {not_passed(a.date)}")
+                    result["jobs"][job] = {"rc": 1, "FAIL": 1, "errors": 0}
+                    code = FAILED
+                    break
                 log.write(f"### {job} {time.strftime('%T')}\n")
                 print(f"### {job} 시작 {time.strftime('%T')}", flush=True)
                 t0 = time.time()
@@ -562,6 +542,11 @@ def main_locked(argv: list[str] | None = None) -> int:
                 }
                 result["jobs"][job] = r
                 print(f"### {job} rc={rc} {r}", flush=True)
+                # 작업마다 결과를 남긴다: 같은 실행의 뒤 작업(ai_ready --checked)이 앞 검사를 본다
+                Path(f"{out}.json").write_text(
+                    json.dumps({**result, "code": code}, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
                 if not alive:
                     code = GUARD_DIED
                     break

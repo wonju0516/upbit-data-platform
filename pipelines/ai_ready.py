@@ -131,6 +131,45 @@ def replace_where(lo, hi) -> str:
     return f"minute_start >= TIMESTAMP '{u_lo}' AND minute_start < TIMESTAMP '{u_hi}'"
 
 
+PROBES = "/app/data/probes"
+CONTRACTS = "/contracts/columns.tsv"
+
+
+def required(path: str, table: str) -> list[str]:
+    """데이터 사전에서 그 표의 빈 값이 안 되는(nullable N) 칸."""
+    import csv
+
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        return [r["column"] for r in rows if r["table"] == table and r["nullable"] == "N"]
+
+
+def written_problems(spark, path: str, lo, hi, n: int, req: list[str]) -> list[str]:
+    """쓴 그날 칸: 행 수 = n, (market, minute_start) 중복 0, 필수 칸 빈 값 0."""
+    from pyspark.sql import functions as F
+
+    d = (
+        spark.read.format("delta")
+        .load(path)
+        .where(
+            (F.col("minute_start") >= F.lit(int(lo.timestamp())).cast("timestamp"))
+            & (F.col("minute_start") < F.lit(int(hi.timestamp())).cast("timestamp"))
+        )
+    )
+    out = []
+    got = d.count()
+    if got != n:
+        out.append(f"행 수 {got} != {n}")
+    if d.groupBy("market", "minute_start").count().where("count > 1").limit(1).count():
+        out.append("(market, minute_start) 중복")
+    if req:
+        nulls = d.agg(*[F.sum(F.col(c).isNull().cast("int")).alias(c) for c in req]).first()
+        bad = {c: nulls[c] for c in req if nulls[c]}
+        if bad:
+            out.append(f"필수 칸 빈 값 {bad}")
+    return out
+
+
 def record(r: dict, day_checked: bool) -> tuple:
     """사전 타입으로 한 행. 값이 없으면 None."""
     out = []
@@ -186,6 +225,14 @@ def main() -> int:
     if not finished(day, datetime.now(UTC)):
         print(f"FAIL {day}: UTC 날짜가 끝나고 1시간이 지나지 않음", flush=True)
         return 1
+    if a.checked:
+        # run_checks 밖에서 직접 돌려도 검사 결과 파일을 다시 본다(14 T-046)
+        import checked_days
+
+        bad = checked_days.not_passed(str(day), probes=Path(PROBES))
+        if bad:
+            print(f"FAIL {day}: 검사 통과 기록 없음 {bad} — day_checked=true를 못 붙임", flush=True)
+            return 1
     spark = SparkSession.builder.appName("upbit-ai-ready").getOrCreate()
     sc = spark.sparkContext
     for f in ("v1.py", "v2.py"):
@@ -272,6 +319,12 @@ def main() -> int:
     if spark._jvm.io.delta.tables.DeltaTable.isDeltaTable(spark._jsparkSession, path):
         w = w.option("replaceWhere", replace_where(lo, hi))
     w.save(path)
+    # 쓴 그날 칸을 바로 검사: contract는 ai_ready보다 먼저 돌아 그날 표를 못 본다(14 T-046)
+    bad = written_problems(spark, path, lo, hi, n, required(CONTRACTS, TABLE))
+    for p in bad:
+        print(f"FAIL ai_ready {TABLE} {day} {p}", flush=True)
+    if bad:
+        return 1
     print(
         f"PASS ai_ready {TABLE} {day} rows={n} checked={a.checked} source_versions={src} "
         f"btc_rows={len(btc_c)} minutes_with_median={len(med)} {time.time() - t0:.1f}s",

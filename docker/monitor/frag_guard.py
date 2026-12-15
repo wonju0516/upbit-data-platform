@@ -51,8 +51,9 @@ def free_blocks(text: str, order: int = ORDER) -> int:
         for k, n in enumerate(counts):
             if k >= order:
                 total += int(n) << (k - order)
-    if not zones:
-        raise ValueError("buddyinfo에 DMA32·Normal zone이 없음")
+    if not zones or not any(" Normal " in f" {ln} " for ln in text.splitlines() if "zone" in ln):
+        # Normal이 없으면 일반 할당 칸을 못 본 것(12-15 후속 검토)
+        raise ValueError("buddyinfo에 Normal zone이 없음")
     return total
 
 
@@ -76,6 +77,9 @@ def write(name: str) -> None:
 
 
 def step(now: float, last_drop: float | None) -> tuple[dict, float | None]:
+    # order 7 = 512KB는 4KB 페이지일 때만 맞다(12-15 후속 검토)
+    if os.sysconf("SC_PAGE_SIZE") != 4096:
+        raise ValueError(f"페이지 크기 {os.sysconf('SC_PAGE_SIZE')}: order 7이 512KB가 아님")
     before = read()
     action = "ok"
     after = before

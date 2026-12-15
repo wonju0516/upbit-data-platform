@@ -105,6 +105,13 @@ class RunChecksTest(unittest.TestCase):
         cmd = rc.docker_cmd("C:\\repo", rc.job_args("gold", a))
         self.assertEqual(cmd[cmd.index("-u") + 1], "0")
 
+    def test_summarize_records_whether_recompute_changed_gold(self):
+        same = ['GOLD {"table": "fact_candle_1m", "wap": "same", "problems": []}']
+        pub = ['GOLD {"table": "fact_candle_1m", "wap": "publish", "problems": []}']
+        self.assertFalse(rc.summarize(same)["changed"])
+        self.assertTrue(rc.summarize(pub)["changed"])
+        self.assertNotIn("changed", rc.summarize(["PASS x"]))
+
     def test_summarize(self):
         s = rc.summarize(
             ["PASS a", "FAIL b", "SKIP c", "PASSED?", "Traceback (most recent call last):"]
@@ -364,7 +371,9 @@ class BatchSafetyTest(unittest.TestCase):
             read.assert_not_called()
 
     def write_result(self, d, name, jobs):
-        Path(d, f"checks_2026-12-14_{name}.json").write_text(json.dumps({"jobs": jobs}))
+        Path(d, f"checks_2026-12-14_{name}.json").write_text(
+            json.dumps({"date": "2026-12-14", "jobs": jobs})
+        )
 
     def test_checked_needs_passed_recon_and_candles_and_contract(self):
         ok = {"rc": 0, "FAIL": 0, "errors": 0}
@@ -400,7 +409,7 @@ class BatchSafetyTest(unittest.TestCase):
         import os
 
         p = Path(d, f"checks_2026-12-14_{name}.json")
-        p.write_text(json.dumps(body))
+        p.write_text(json.dumps({"date": "2026-12-14", **body}))
         os.utime(p, (at, at))
 
     def test_recompute_after_checks_voids_pass(self):

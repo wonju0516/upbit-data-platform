@@ -204,6 +204,21 @@ def save_market_state(path, saved_ms, markets, events, first=None):
     os.replace(tmp, path)
 
 
+def file_age(name: str, path: str, now: float) -> float:
+    """운영 파일 나이(초). win_mem.txt는 안의 시각("유닉스초 퍼센트")으로 잰다: 파일은 새로 써도
+    내용이 깨지면 메모리 감시가 못 읽는다(12-15 후속 검토). 못 읽으면 OPS_MISSING_S."""
+    try:
+        if name != "win_mem":
+            return now - os.path.getmtime(path)
+        with open(path, encoding="utf-8") as f:
+            t, pct = f.read().split()
+        if not 0 < int(pct) <= 100:
+            return OPS_MISSING_S
+        return max(0.0, now - float(t))
+    except (OSError, ValueError):
+        return OPS_MISSING_S
+
+
 def market_change_labels(seen, since_ms, now_ms, extra=(), first=None, seed=False):
     """경보 라벨(알아챈 뒤 MARKET_ALERT_MS 안의 변화만). 'name'은 Out.add 인자라 한글 이름은 korean.
 
@@ -734,10 +749,7 @@ class Exporter:
         """PC 운영 장치 파일의 나이와 frag-guard 오류(14 T-011·T-040, 13 C-076)."""
         now = time.time()
         for name, path in (("frag", FRAG_FILE), ("win_mem", WIN_MEM_FILE)):
-            try:
-                age = now - os.path.getmtime(path)
-            except OSError:
-                age = OPS_MISSING_S
+            age = file_age(name, path, now)
             out.add("upbit_ops_file_age_seconds", round(age), file=name)
         try:
             with open(FRAG_FILE, encoding="utf-8") as f:

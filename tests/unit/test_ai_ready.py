@@ -193,3 +193,12 @@ class ReplaceWhereTest(unittest.TestCase):
             "minute_start >= TIMESTAMP '2026-12-14 00:00:00+00:00' "
             "AND minute_start < TIMESTAMP '2026-12-15 00:00:00+00:00'",
         )
+
+
+class RequiredTest(unittest.TestCase):
+    def test_required_columns_from_dictionary(self):
+        req = ar.required(
+            str(Path(__file__).resolve().parents[2] / "contracts/columns.tsv"), ar.TABLE
+        )
+        self.assertIn("market", req)
+        self.assertIn("day_checked", req)

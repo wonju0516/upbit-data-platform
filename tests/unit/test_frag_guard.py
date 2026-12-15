@@ -47,6 +47,10 @@ class FreeBlocksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fg.free_blocks("Node 0, zone      DMA  1 1 1 0 2 1 1 0 1 1 3\n")
 
+    def test_without_normal_zone_is_error(self):
+        with self.assertRaises(ValueError):
+            fg.free_blocks("Node 0, zone    DMA32  42992 9883 3912 1268 642 295 59 9 9 9 9\n")
+
     def test_short_or_bad_line_is_error(self):
         with self.assertRaises(ValueError):
             fg.free_blocks("Node 0, zone   Normal  1 2 3\n")

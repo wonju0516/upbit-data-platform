@@ -36,10 +36,21 @@ DATES = (date(2026, 11, 1), date(2027, 12, 31))
 
 # Silver를 다른 곳에서 읽을 때만 채운다 (시험: --source)
 SOURCE: dict[str, str] = {}
+# 다시 계산 동안 Silver 표 버전을 고정한다: 계산·검사가 같은 시점을 본다(14 T-046). 스트림은 안 씀
+PIN: dict[str, int] = {}
+SILVER_INPUTS = ("silver_trade", "silver_orderbook", "silver_ingest_gap", "silver_market_status")
+
+
+def silver_path(lake: str, table: str) -> str:
+    return f"{SOURCE.get(lake, lake)}/delta/silver/{table}"
 
 
 def silver(spark, lake: str, table: str):
-    return spark.read.format("delta").load(f"{SOURCE.get(lake, lake)}/delta/silver/{table}")
+    r = spark.read.format("delta")
+    p = silver_path(lake, table)
+    if p in PIN:
+        r = r.option("versionAsOf", PIN[p])
+    return r.load(p)
 
 
 def gold_path(lake: str, table: str) -> str:
@@ -247,6 +258,10 @@ def recompute_wap(
     jvm = spark._jvm.org.apache.hadoop.fs.Path(stage)
     fs = jvm.getFileSystem(spark._jsc.hadoopConfiguration())
     try:
+        for t in SILVER_INPUTS:
+            p = silver_path(lake, t)
+            PIN[p] = spark.sql(f"DESCRIBE HISTORY delta.`{p}` LIMIT 1").first()["version"]
+        _started.pop(lake, None)
         spark.sql(ss.create_sql(sp, dic[table]))
         # 운영 그날 칸을 그대로 옮긴 뒤 같은 MERGE를 하므로 revision은 바뀐 행만 오른다(G-007)
         gold(spark, lake, table).where(F.col("event_date") == F.lit(day)).write.format(
@@ -265,8 +280,11 @@ def recompute_wap(
             staged.where(F.col("event_date") == F.lit(day)).write.format("delta").mode(
                 "overwrite"
             ).option("replaceWhere", f"event_date = DATE'{day}'").save(prod)
-        return {"wap": what, "problems": problems}
+        pins = {t: PIN[silver_path(lake, t)] for t in SILVER_INPUTS}
+        return {"wap": what, "problems": problems, "silver_versions": pins}
     finally:
+        for t in SILVER_INPUTS:
+            PIN.pop(silver_path(lake, t), None)
         fs.delete(jvm, True)
 
 
