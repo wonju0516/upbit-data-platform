@@ -73,5 +73,15 @@ class StepTest(unittest.TestCase):
         self.assertEqual((rec["action"], writes, last), ("compact", ["compact_memory"], 900.0))
 
 
+class ComposeTest(unittest.TestCase):
+    def test_runs_as_root_and_privileged(self):
+        # 12-15: 이미지 기본 사용자(비root)로 떠 /proc/sys/vm에 못 씀
+        # → 한 번도 정리하지 못함(14 T-011)
+        text = (Path(__file__).resolve().parents[2] / "docker/monitor/pc.yml").read_text()
+        block = text.split("  frag-guard:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('user: "0"', block)
+        self.assertIn("privileged: true", block)
+
+
 if __name__ == "__main__":
     unittest.main()

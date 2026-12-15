@@ -30,6 +30,8 @@ services:
     container_name: upbit-frag-guard
     init: true
     privileged: true
+    # 이미지 기본 사용자는 root가 아니라 /proc/sys/vm에 쓰지 못한다(12-15 Permission denied)
+    user: "0"
     entrypoint: ["python", "/app/frag_guard.py"]
     volumes:
       - ./frag_guard.py:/app/frag_guard.py:ro
