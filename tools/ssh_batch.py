@@ -21,6 +21,7 @@ JOBS = frozenset(
         "recon",
         "recon_candles",
         "contract",
+        "ai_ready",
         "compact_gold",
         "vacuum_daily",
     )
@@ -49,7 +50,9 @@ def request_args(raw: str) -> list[str]:
     if not isinstance(day, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) is None:
         raise ValueError("ISO 날짜 필요")
     date.fromisoformat(day)
-    return ["--date", day, "--stop-on-fail", job]
+    # DAG는 ai_ready를 공식 캔들 대사·contract가 성공한 뒤에만 부른다 → 그날은 검사 통과(A-010)
+    checked = ["--checked"] if job == "ai_ready" else []
+    return ["--date", day, "--stop-on-fail", *checked, job]
 
 
 def main(stream=None, execute=os.execv) -> int:

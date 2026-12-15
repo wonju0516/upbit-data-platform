@@ -27,6 +27,7 @@ class DailyPlanTest(unittest.TestCase):
                 "recon",
                 "recon_candles",
                 "contract",
+                "ai_ready",
                 "compact_gold",
                 "vacuum_daily",
             ),
@@ -46,8 +47,15 @@ class DailyPlanTest(unittest.TestCase):
             self.assertEqual(dc.UPSTREAM[job], ("gold",))
         self.assertNotIn("recon_candles", dc.UPSTREAM["contract"])
         # 정리 작업은 검사가 모두 끝난 뒤
-        self.assertEqual(set(dc.UPSTREAM["compact_gold"]), {"recon", "recon_candles", "contract"})
+        self.assertEqual(
+            set(dc.UPSTREAM["compact_gold"]), {"recon", "recon_candles", "contract", "ai_ready"}
+        )
         self.assertNotIn(dc.VERDICT, dc.JOBS)
+
+    def test_ai_ready_only_after_candle_recon_and_contract_pass(self):
+        # A-010: 학습은 그날 공식 캔들 대사·contract를 통과한 날만. 배치는 둘 다 성공해야 돈다
+        self.assertEqual(set(dc.UPSTREAM["ai_ready"]), {"recon_candles", "contract"})
+        self.assertEqual(dc.trigger_rule("ai_ready"), "all_success")
 
     def test_date_uses_interval_end_not_current_time(self):
         for instant, want in [

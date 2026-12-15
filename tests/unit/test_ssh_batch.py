@@ -11,11 +11,24 @@ import ssh_batch as sb  # noqa: E402
 
 class EntryTest(unittest.TestCase):
     def test_only_existing_runner_and_option(self):
-        for job in sb.JOBS:
+        for job in sb.JOBS - {"ai_ready"}:
             self.assertEqual(
                 sb.request_args(json.dumps({"job": job, "date": "2026-12-02"})),
                 ["--date", "2026-12-02", "--stop-on-fail", job],
             )
+
+    def test_ai_ready_is_marked_checked(self):
+        # DAG가 대사·contract 성공 뒤에만 부르므로 그날은 검사를 통과한 날이다(A-010)
+        self.assertEqual(
+            sb.request_args(json.dumps({"job": "ai_ready", "date": "2026-12-14"})),
+            ["--date", "2026-12-14", "--stop-on-fail", "--checked", "ai_ready"],
+        )
+
+    def test_same_jobs_as_dag(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dags"))
+        import daily_checks as dc
+
+        self.assertEqual(sb.JOBS, frozenset(dc.JOBS))
 
     def test_rejects_paths_options_shell_and_duplicate_keys(self):
         bad = [

@@ -23,6 +23,7 @@ JOBS = (
     "recon",
     "recon_candles",
     "contract",
+    "ai_ready",
     "compact_gold",
     "vacuum_daily",
 )
@@ -36,7 +37,10 @@ UPSTREAM = {
     "recon": ("gold",),
     "recon_candles": ("gold",),
     "contract": ("gold",),
-    "compact_gold": ("recon", "recon_candles", "contract"),
+    # ai_ready는 공식 캔들 대사·contract가 모두 성공한 날만 만든다
+    # (11 A-010, 그래서 day_checked=true)
+    "ai_ready": ("recon_candles", "contract"),
+    "compact_gold": ("recon", "recon_candles", "contract", "ai_ready"),
     "vacuum_daily": ("compact_gold",),
 }
 # 마지막 판정: 모든 작업이 성공해야 성공. 하나라도 실패·건너뜀이면 판정이 upstream_failed가
