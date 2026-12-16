@@ -20,6 +20,10 @@ GOOD = {
           "staging_gone": True},
     "D": {"wap": "refused", "problems": ["G-010/G-012 Silver 1 != Gold 2"], "version_same": True,
           "hash_same": True, "staging_gone": True},
+    "E": {"wap": "error", "not_null": True, "version_same": True, "hash_same": True,
+          "staging_gone": True},
+    "F": {"wap": "refused", "problems": ["고가가 시가·종가보다 낮음(G-002) 1행"],
+          "version_same": True, "hash_same": True, "staging_gone": True},
 }  # fmt: skip
 
 
@@ -67,4 +71,29 @@ class JudgeTest(unittest.TestCase):
     def test_no_op_publish_or_leftover_staging_fails(self):
         self.assertFalse(with_("B", wap="publish")[2])
         self.assertFalse(with_("A", fixed=False)[0])
-        self.assertFalse(with_("B", staging_gone=False)[7])
+        self.assertFalse(with_("B", staging_gone=False)[11])
+        self.assertFalse(with_("F", staging_gone=False)[11])
+
+    def test_null_or_bad_candle_must_be_stopped(self):
+        # 빈 값이 다른 이유로 실패했거나 쓰여 버렸으면 실패여야 한다
+        self.assertFalse(with_("E", not_null=False)[7])
+        self.assertFalse(with_("E", wap="publish")[7])
+        self.assertFalse(with_("E", hash_same=False)[8])
+        self.assertFalse(with_("F", wap="publish", problems=[])[9])
+        self.assertFalse(with_("F", wap="refused", problems=["키 중복"])[9])
+        self.assertFalse(with_("F", version_same=False)[10])
+
+
+class BadRowTest(unittest.TestCase):
+    def test_only_nonzero_counts_are_problems(self):
+        self.assertEqual(gs.bad_row_problems({"a": 0, "b": 2}), ["b 2행"])
+        self.assertEqual(gs.bad_row_problems({"a": 0}), [])
+
+    def test_every_table_has_rules(self):
+        self.assertEqual(set(gs.BAD_ROWS), set(gs.FACTS))
+
+    def test_from_after_to_is_error(self):
+        from datetime import date
+
+        self.assertTrue(gs.date_range_error(date(2026, 12, 15), date(2026, 12, 14)))
+        self.assertEqual(gs.date_range_error(date(2026, 12, 14), date(2026, 12, 14)), "")

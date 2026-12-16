@@ -16,13 +16,8 @@ H0 = {
 }
 H1 = {**H0, "fact_candle_1m/2026-12-10": [2, "b2"]}
 PROD = [[2, "p"], [2, "broken"], [2, "p"]]  # 운영, 틀리게 바꾼 뒤, 첫 다시 계산 뒤(revision 뺌)
-M1 = {"version": 4, "numTargetRowsUpdated": "1"}
-NO = {
-    "version": 5,
-    "numTargetRowsInserted": "0",
-    "numTargetRowsUpdated": "0",
-    "numTargetRowsDeleted": "0",
-}
+W = [{"wap": "publish"}, {"wap": "same"}]
+V = [3, 4, 4]  # 시작 전, 첫째 뒤(publish로 오름), 둘째 뒤(same이라 그대로)
 OPT0 = {"numFilesRemoved": 0, "numFilesAdded": 0}
 
 
@@ -32,13 +27,13 @@ class JudgeTest(unittest.TestCase):
             h0=H0,
             h1=H1,
             h2=H1,
-            m2=NO,
+            w=W,
+            v=V,
             day=D,
             o1={"numFilesRemoved": 5, "numFilesAdded": 1},
             o2=OPT0,
             oh=[[2, "b2"]] * 3,
             prod=PROD,
-            m1=M1,
         )
         args.update(kw)
         return [ok for ok, _ in gi.judge(**args)]
@@ -47,18 +42,16 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(all(self.ok()))
 
     def test_first_run_that_does_nothing_fails(self):
-        # 12-15 첫 실행: 고칠 것이 없어 MERGE 기록이 없었는데도 PASS였다.
-        # 일을 안 해도 통과하면 안 된다
+        # 12-15 첫 실행: 고칠 것이 없었는데도 PASS였다. 일을 안 해도 통과하면 안 된다
         self.assertFalse(self.ok(prod=[[2, "p"], [2, "broken"], [2, "broken"]])[0])
-        self.assertFalse(self.ok(m1={})[1])
+        self.assertFalse(self.ok(w=[{"wap": "same"}, W[1]])[1])
+        self.assertFalse(self.ok(v=[3, 3, 3])[1])
         self.assertFalse(self.ok(o1=OPT0)[2])
 
-    def test_second_run_without_commit_is_zero_rows(self):
-        # 바꿀 것이 없으면 Delta가 커밋하지 않아 마지막 기록은 첫 실행의 것(12-15 실측 버전 4·4)
-        self.assertTrue(self.ok(m2=M1)[4])
-
-    def test_second_run_changing_rows_fails(self):
-        self.assertFalse(self.ok(m2={**NO, "numTargetRowsUpdated": "3"})[4])
+    def test_second_run_that_publishes_or_commits_fails(self):
+        self.assertFalse(self.ok(w=[W[0], {"wap": "publish"}])[4])
+        self.assertFalse(self.ok(v=[3, 4, 5])[4])
+        self.assertFalse(self.ok(w=[W[0], {"wap": "refused"}])[4])
         self.assertFalse(self.ok(h2={**H1, "fact_candle_1m/2026-12-10": [2, "b3"]})[3])
 
     def test_other_day_or_orderbook_touched_fails(self):

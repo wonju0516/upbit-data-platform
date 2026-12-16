@@ -1,14 +1,18 @@
 """일일 배치 다시 쓰기의 멱등성 시험(notes/09 5절 4번): gold_recompute·compact_gold를 두 번.
 
 운영 표는 읽기만 한다. 운영 Gold의 D-1·D·D+1 칸(캔들·호가)과 차원 표를 시험 경로(hdfs /tmp)에
-복사하고, Silver는 운영 것을 읽어(--source와 같음) D를 날짜 단위로 두 번 다시 계산한다. 이어 D 칸을
+복사하고, Silver는 운영 것을 읽어(--source와 같음) D를 일일 배치와 같은 gold_stream.recompute_wap
+(임시 표 → 검사 → 달라졌을 때만 그날 칸 교체)으로 두 번 다시 계산한다. 이어 D 칸을
 OPTIMIZE(compact_gold와 같은 WHERE)로 두 번 합친다. 통과 기준:
 - 복사본 D 칸의 한 행 값을 일부러 틀리게 바꾸고 작은 파일 여러 개로 써 둔다
   (시험이 실제로 일하는지 보려고)
-- 첫 다시 계산이 그 행을 고쳐 D 칸이 운영 값과 같아짐(고친 행 1 이상)
-- 두 번째 다시 계산은 넣기·고치기·지우기 0행, 칸별 내용 해시가 첫 번째 뒤와 같음
+- 첫 다시 계산은 publish이고 표 버전이 오르며, 그 행을 고쳐 D 칸이 운영 값과 같아짐
+- 두 번째 다시 계산은 same이고 표 버전 그대로, 칸별 내용 해시가 첫 번째 뒤와 같음
+(12-15 첫 T21은 배치가 이미 쓰지 않던 옛 write_range를 시험했다. 14 T-049)
 - D-1·D+1 칸과 호가 표는 처음 복사한 해시 그대로
-- 첫 합치기는 파일을 실제로 합치고, 두 번째 합치기는 지우고 더한 파일 0, 전후 해시 같음
+- 첫 합치기는 파일을 실제로 합치고, 두 번째 합치기는 지우고 더한 파일 0, 전후 해시 같음.
+  합치기는 D-1 칸에서 본다: D 칸은 publish가 임시 표에서 통째로 바꿔 써 작은 파일이 남지 않는다
+  (12-16 실측 D 칸 합치기 0·0). D 칸 합치기 결과는 참고로 낸다
 끝나면 시험 경로를 지운다. 첫 다시 계산이 운영 복사본을 얼마나 바꿨는지(운영 Gold가 Silver와 다른
 정도)는 참고로만 낸다.
 """
@@ -19,15 +23,13 @@ import argparse
 import json
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 # Spark·gold_stream은 실행할 때만 읽는다: 단위 시험(judge)은 Spark 없이 돈다
 sys.path.insert(0, "/app/pipelines")
 
-UTC = timezone.utc
 FACT_TABLES = ("fact_candle_1m", "fact_orderbook_1m")
 KEEP_PROPS = ("delta.enableDeletionVectors", "delta.deletedFileRetentionDuration")
-MERGE_COUNTS = ("numTargetRowsInserted", "numTargetRowsUpdated", "numTargetRowsDeleted")
 
 
 def day_hash(spark, path: str, day: date, skip=()) -> list:
@@ -48,38 +50,32 @@ def hashes(spark, lake: str, days) -> dict:
     }
 
 
-def last_metrics(spark, path: str) -> dict:
-    r = spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()
-    m = r["operationMetrics"] or {}
-    return {"version": r["version"], "operation": r["operation"], **{k: m.get(k) for k in m}}
+def last_version(spark, path: str) -> int:
+    return spark.sql(f"DESCRIBE HISTORY delta.`{path}` LIMIT 1").first()["version"]
 
 
 def judge(
-    h0: dict, h1: dict, h2: dict, m2: dict, day: date, o1: dict, o2: dict, oh: list,
-    prod: list | None = None, m1: dict | None = None,
+    h0: dict, h1: dict, h2: dict, w: list, v: list, day: date, o1: dict, o2: dict, oh: list,
+    prod: list,
 ) -> list:  # fmt: skip
     """(통과, 무엇) 목록. 순수 함수(단위 시험).
 
+    w는 두 다시 계산의 recompute_wap 결과, v는 [시작 전, 첫째 뒤, 둘째 뒤] 표 버전.
     prod는 [운영 D 칸, 틀리게 바꾼 뒤, 첫 다시 계산 뒤]의 해시(revision·computed_by 뺌: 고친 행은
-    G-007대로 revision이 올라 전체 해시는 달라진다). m1·m2는 다시 계산 뒤 마지막 커밋 기록. 바꿀
-    것이 없으면 Delta가 커밋하지 않으므로, m2 버전이 m1과 같으면 두 번째는 0행이다.
+    G-007대로 revision이 올라 전체 해시는 달라진다).
     """
     d_key = f"fact_candle_1m/{day}"
     others = [k for k in h0 if k != d_key]
-    m1 = m1 or {}
-    second_committed = m2.get("version") != m1.get("version")
-    changed2 = sum(int(m2.get(k) or 0) for k in MERGE_COUNTS) if second_committed else 0
-    prod = prod or [None, None, None]
     return [
         (prod[1] != prod[0] and prod[2] == prod[0], "첫 다시 계산이 틀린 행을 운영 값으로 고침"),
-        (int(m1.get("numTargetRowsUpdated") or 0) >= 1, "첫 다시 계산이 실제로 행을 고침"),
+        (w[0].get("wap") == "publish" and v[1] != v[0], "첫 다시 계산이 실제로 그날 칸을 바꿈"),
         (int(o1.get("numFilesRemoved") or 0) > 1, "첫 합치기는 실제로 파일을 합침"),
         (h2 == h1, "두 번째 다시 계산 뒤 모든 칸 해시가 첫 번째 뒤와 같음"),
-        (changed2 == 0, "두 번째 다시 계산이 넣거나 고치거나 지운 행 0"),
+        (w[1].get("wap") == "same" and v[2] == v[1], "두 번째 다시 계산은 바꿀 것 없음, 커밋 없음"),
         (all(h1[k] == h0[k] and h2[k] == h0[k] for k in others), "다른 날·호가 표 칸은 그대로"),
         (int(o2.get("numFilesRemoved") or 0) == 0 and int(o2.get("numFilesAdded") or 0) == 0,
          "두 번째 합치기는 바꾼 파일 0"),
-        (oh[0] == oh[1] == oh[2], "합치기 전·첫째 뒤·둘째 뒤 D 칸 해시 같음"),
+        (oh[0] == oh[1] == oh[2], "합치기 전·첫째 뒤·둘째 뒤 D-1 칸 해시 같음"),
     ]  # fmt: skip
 
 
@@ -131,36 +127,31 @@ def main() -> int:
         res["broken"] = [one.market, str(one.minute_start)]
         prod.append(day_hash(spark, path, day, gs.META))
         h0 = hashes(spark, out, days)
-        lo = datetime(day.year, day.month, day.day, tzinfo=UTC)
-        runs = []
-        for _ in range(2):
+        runs, ver = [], [last_version(spark, path)]
+        for i in range(2):
             t0 = time.time()
-            gs.write_range(
-                spark,
-                "fact_candle_1m",
-                out,
-                dic,
-                lo,
-                lo + timedelta(days=1),
-                "daily_recompute",
-                True,
-            )
+            w = gs.recompute_wap(spark, "fact_candle_1m", out, dic, day, f"idem{i}_{int(t0)}")
+            ver.append(last_version(spark, path))
             runs.append(
-                {"secs": round(time.time() - t0, 1), **last_metrics(spark, path),
+                {"secs": round(time.time() - t0, 1), **w, "version": ver[-1],
                  "hash": hashes(spark, out, days)}
             )  # fmt: skip
             if len(runs) == 1:
                 prod.append(day_hash(spark, path, day, gs.META))
-        where = f"event_date >= '{day}' AND event_date < '{day + timedelta(days=1)}'"
-        oh, opt = [day_hash(spark, path, day)], []
-        for _ in range(2):
+
+        def optimize(d):
+            where = f"event_date >= '{d}' AND event_date < '{d + timedelta(days=1)}'"
             m = spark.sql(f"OPTIMIZE delta.`{path}` WHERE {where}").first()["metrics"]
-            opt.append(
-                {"numFilesRemoved": m["numFilesRemoved"], "numFilesAdded": m["numFilesAdded"]}
-            )
-            oh.append(day_hash(spark, path, day))
+            return {"numFilesRemoved": m["numFilesRemoved"], "numFilesAdded": m["numFilesAdded"]}
+
+        res["optimize_d"] = optimize(day)  # 참고: publish 뒤라 보통 0·0
+        prev = days[0]
+        oh, opt = [day_hash(spark, path, prev)], []
+        for _ in range(2):
+            opt.append(optimize(prev))
+            oh.append(day_hash(spark, path, prev))
         checks = judge(
-            h0, runs[0]["hash"], runs[1]["hash"], runs[1], day, opt[0], opt[1], oh, prod, runs[0]
+            h0, runs[0]["hash"], runs[1]["hash"], runs, ver, day, opt[0], opt[1], oh, prod
         )
         res.update(
             prod=prod,

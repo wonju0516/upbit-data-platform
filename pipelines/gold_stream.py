@@ -217,6 +217,30 @@ def day_sum(df, day: date) -> tuple:
     return tuple(d.agg(F.count("*"), F.sum(h)).first())
 
 
+# 임시 표에 있으면 안 되는 행(SQL 조건). 하나라도 있으면 거절한다(14 T-049).
+# 빈 값은 임시 표도 데이터 사전의 NOT NULL로 만들므로(create_sql) 쓰는 단계에서 Delta가 막는다.
+BAD_ROWS = {
+    "fact_candle_1m": {
+        "고가가 시가·종가보다 낮음(G-002)": "high < greatest(open, close)",
+        "저가가 시가·종가보다 높음(G-002)": "low > least(open, close)",
+        "매수+매도 수량이 거래량과 다름(M-009)": "buy_volume + sell_volume != volume",
+        "음수 수량·대금·건수": "volume < 0 OR notional < 0 OR trade_count < 0",
+        "채운 분 표시와 체결 수가 맞지 않음(G-003)": "is_filled != (trade_count = 0)",
+    },
+    "fact_orderbook_1m": {"호가 없는 분의 행(G-009)": "snapshot_count < 1"},
+}
+
+
+def bad_row_problems(counts: dict) -> list[str]:
+    """{설명: 걸린 행 수} → 문제 목록(0이 아닌 것만)."""
+    return [f"{what} {n}행" for what, n in counts.items() if n]
+
+
+def date_range_error(first: date, last: date) -> str:
+    """--from이 --to보다 뒤면 아무 날도 안 돌고 성공으로 끝나므로 막는다."""
+    return f"--from {first}가 --to {last}보다 뒤" if first > last else ""
+
+
 def audit(spark, lake: str, table: str, staged, day: date, dic) -> list[str]:
     """임시 표 검사. 걸린 것의 설명 목록(비면 통과)."""
     import gold_check as gc
@@ -240,6 +264,10 @@ def audit(spark, lake: str, table: str, staged, day: date, dic) -> list[str]:
         got = gc.by_day(d, F.sum("snapshot_count")).get(day)
     if want != got:
         problems.append(f"G-010/G-012 Silver {want} != Gold {got}")
+    rules = BAD_ROWS[table]
+    row = d.agg(*[F.sum(F.expr(f"int({c})")).alias(f"r{i}") for i, c in enumerate(rules.values())])
+    got_bad = row.first()
+    problems += bad_row_problems({w: got_bad[i] or 0 for i, w in enumerate(rules)})
     return problems
 
 
@@ -392,6 +420,9 @@ def main() -> int:
     # 스트리밍 앱이 채우는 표라, 처음 만들 때만 여기서 채운다
     if gold(spark, a.lake, "dim_market").isEmpty():
         update_dim_market(spark, a.lake, dic)
+    if err := date_range_error(a.first, a.last):
+        print(f"FAIL {err}", flush=True)
+        return 1
     # 직접 실행해도 끝나지 않은 날은 다시 계산하지 않는다(스트림이 쓰는 중, 12-15 후속 검토)
     if not finished(a.last, datetime.now(UTC)):
         print(f"FAIL {a.last}는 UTC 날짜가 끝나고 1시간이 지나지 않음", flush=True)

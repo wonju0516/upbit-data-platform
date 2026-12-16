@@ -6,6 +6,8 @@ A 복사본 D 칸의 한 행을 틀리게 → publish, 그 행이 운영 값으�
 B 바로 한 번 더 → same, 표 버전 그대로
 C 임시 표에 같은 행을 하나 더 넣음 → refused(키 중복), 표 버전·D 칸 해시 그대로
 D 임시 표의 한 행 trade_count를 +1 → refused(G-010), 표 버전·D 칸 해시 그대로
+E 임시 표의 한 행 volume을 NULL로 → NOT NULL 제약이 쓰기를 막고 실패, 표 버전·D 칸 해시 그대로
+F 임시 표의 한 행 high를 시가·종가보다 낮게 → refused(G-002 규칙), 표 버전·D 칸 해시 그대로
 매번 임시 경로가 지워졌는지도 본다. 끝나면 시험 lake를 지운다.
 """
 
@@ -36,7 +38,14 @@ def judge(r: dict) -> list:
             "D 체결 수 불일치를 거절",
         ),
         (r["D"]["version_same"] and r["D"]["hash_same"], "D 거절 뒤 표 그대로"),
-        (all(r[k]["staging_gone"] for k in "ABCD"), "매번 임시 경로를 지움"),
+        (r["E"]["wap"] == "error" and r["E"]["not_null"], "E 빈 값 쓰기를 NOT NULL이 막음"),
+        (r["E"]["version_same"] and r["E"]["hash_same"], "E 막힌 뒤 표 그대로"),
+        (
+            r["F"]["wap"] == "refused" and any("고가" in p for p in r["F"]["problems"]),
+            "F 고가가 시가·종가보다 낮은 행을 거절",
+        ),
+        (r["F"]["version_same"] and r["F"]["hash_same"], "F 거절 뒤 표 그대로"),
+        (all(r[k]["staging_gone"] for k in "ABCDEF"), "매번 임시 경로를 지움"),
     ]
 
 
@@ -114,7 +123,12 @@ def main() -> int:
 
         def run(name, hook=None):
             v0, h0 = version(), hsum("fact_candle_1m", day)
-            res = gs.recompute_wap(spark, "fact_candle_1m", out, dic, day, name, hook)
+            try:
+                res = gs.recompute_wap(spark, "fact_candle_1m", out, dic, day, name, hook)
+            except Exception as e:  # E: 제약이 막으면 예외로 끝나야 한다
+                msg = str(e)
+                res = {"wap": "error", "not_null": "NOT_NULL" in msg or "NOT NULL" in msg,
+                       "error": msg[:300]}  # fmt: skip
             r[name] = {
                 **res,
                 "version_same": version() == v0,
@@ -138,8 +152,16 @@ def main() -> int:
         def bump(sp):
             spark.sql(f"UPDATE delta.`{sp}` SET trade_count = trade_count + 1 WHERE {key}")
 
+        def null(sp):
+            spark.sql(f"UPDATE delta.`{sp}` SET volume = NULL WHERE {key}")
+
+        def low_high(sp):
+            spark.sql(f"UPDATE delta.`{sp}` SET high = least(open, close) - 1 WHERE {key}")
+
         run("C", dup)
         run("D", bump)
+        run("E", null)
+        run("F", low_high)
         checks = judge(r)
     finally:
         p = hpath(out)
