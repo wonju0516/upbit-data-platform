@@ -224,6 +224,42 @@ class RunChecksTest(unittest.TestCase):
             self.assertEqual(saved["code"], rc.FAILED)  # 터진 실행이 통과(0)로 남지 않는다
             guard.terminate.assert_called_once()
 
+    def test_mid_run_result_marks_failure_before_next_job(self):
+        # Gemini 검토 12-15: 묶어 돌릴 때 앞 작업이 실패해도 중간 결과 파일에 code 0이 남았다
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "r"
+            guard = mock.Mock()
+            guard.poll.return_value = None
+
+            def fake(job, cmd, log, g):
+                if seen or Path(f"{out}.json").exists():
+                    saved = json.loads(Path(f"{out}.json").read_text(encoding="utf-8"))
+                    seen.append(saved["code"])
+                else:
+                    seen.append(None)
+                return (1, ["FAIL x\n"], True, 1) if len(seen) == 1 else (0, ["PASS y\n"], True, 1)
+
+            with (
+                mock.patch.object(rc.mem_guard, "read_now", return_value=(80, 9000)),
+                mock.patch.object(rc.work_mark, "DEFAULT", Path(d) / "work.json"),
+                mock.patch.object(rc.subprocess, "Popen", return_value=guard),
+                mock.patch.object(
+                    rc.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, "C:\\r\n", ""),
+                ),
+                mock.patch.object(rc, "run_with_retry", side_effect=fake),
+                mock.patch.object(rc.time, "sleep"),
+            ):
+                code = rc.main(["gold", "recon", "--date", "2026-12-01", "--out", str(out)])
+        self.assertEqual(code, rc.FAILED)
+        self.assertEqual(seen, [None, rc.FAILED])  # 둘째 작업이 볼 때 이미 실패로 적혀 있다
+
+    def test_out_with_json_suffix_refused(self):
+        with self.assertRaises(SystemExit):
+            rc.main(["gold", "--date", "2026-12-01", "--out", "data/probes/x.json"])
+
     def test_refuses_to_start_over_memory_limit(self):
         with mock.patch.object(rc.mem_guard, "read_now", return_value=(91, 9000)):
             self.assertEqual(rc.main(["gold", "--date", "2026-12-01"]), rc.LIMIT)

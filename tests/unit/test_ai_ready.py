@@ -181,10 +181,6 @@ class DayTest(unittest.TestCase):
         self.assertGreaterEqual(ar.WARMUP, timedelta(minutes=2 * 61))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ReplaceWhereTest(unittest.TestCase):
     def test_bounds_carry_utc_offset(self):
         lo, hi = ar.day_bounds(date(2026, 12, 14))
@@ -202,3 +198,32 @@ class RequiredTest(unittest.TestCase):
         )
         self.assertIn("market", req)
         self.assertIn("day_checked", req)
+
+
+class FrameProblemsTest(unittest.TestCase):
+    """쓰기 전 검사(14 T-049): 행 수·중복·필수 빈 값·NaN."""
+
+    def test_clean_passes(self):
+        self.assertEqual(ar.frame_problems(5, 5, False, {"market": 0}, {"ret_1m": 0}), [])
+
+    def test_each_problem_reported(self):
+        got = ar.frame_problems(4, 5, True, {"market": 2}, {"ret_1m": 3, "rv_15m": 0})
+        self.assertEqual(len(got), 4)
+        self.assertTrue(any("NaN" in p and "ret_1m" in p and "rv_15m" not in p for p in got))
+        self.assertTrue(any("빈 값" in p for p in got))
+
+    def test_double_cols_cover_features(self):
+        dbl = ar.double_cols()
+        self.assertIn("ret_1m", dbl)
+        self.assertNotIn("market", dbl)
+        self.assertNotIn("is_valid", dbl)
+
+    def test_check_runs_before_save(self):
+        # 운영 표에 쓰기(w.save) 전에 검사가 있어야 한다. 순서가 바뀌면 실패
+        src = Path(ar.__file__).read_text(encoding="utf-8")
+        main = src[src.index("def main(") :]
+        self.assertLess(main.index("pre = df_problems(df"), main.index("w.save(path)"))
+
+
+if __name__ == "__main__":
+    unittest.main()

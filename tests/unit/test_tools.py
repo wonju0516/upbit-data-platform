@@ -219,10 +219,6 @@ class PreCommitTest(unittest.TestCase):
             self.assertTrue(pcc.check_ledger(text.replace("512.3", "1.0"), text))  # 행 수정
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 ROOT = Path(__file__).resolve().parents[2]
 RUFF = pcc.find_ruff(ROOT)
 
@@ -247,3 +243,7 @@ class PreCommitRuffTest(unittest.TestCase):
         self.assertEqual(self.check("web/x.py", "import os\n"), [])
         self.assertEqual(self.check("docs/x.md", "import os\n"), [])
         self.assertEqual(pcc.check_python("tools/x.py", b"import os\n", None, ROOT), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

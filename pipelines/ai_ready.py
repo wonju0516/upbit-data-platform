@@ -144,8 +144,44 @@ def required(path: str, table: str) -> list[str]:
         return [r["column"] for r in rows if r["table"] == table and r["nullable"] == "N"]
 
 
+def double_cols() -> list[str]:
+    """실수형 칸. NaN은 isNull로 안 잡혀 따로 본다(Gemini 검토 12-15, 14 T-049)."""
+    return [c for c, t in COLUMNS if t == "DOUBLE"]
+
+
+def frame_problems(got: int, n: int, dup: bool, nulls: dict, nans: dict) -> list[str]:
+    """세어 둔 값으로 문제 목록. 순수 함수(단위 시험)."""
+    out = []
+    if got != n:
+        out.append(f"행 수 {got} != {n}")
+    if dup:
+        out.append("(market, minute_start) 중복")
+    bad = {c: v for c, v in nulls.items() if v}
+    if bad:
+        out.append(f"필수 칸 빈 값 {bad}")
+    bad = {c: v for c, v in nans.items() if v}
+    if bad:
+        out.append(f"NaN {bad}")
+    return out
+
+
+def df_problems(d, n: int, req: list[str]) -> list[str]:
+    """d: 행 수 = n, (market, minute_start) 중복 0, 필수 칸 빈 값 0, 실수형 칸 NaN 0."""
+    from pyspark.sql import functions as F
+
+    got = d.count()
+    dup = bool(d.groupBy("market", "minute_start").count().where("count > 1").limit(1).count())
+    dbl = double_cols()
+    aggs = [F.sum(F.col(c).isNull().cast("int")).alias(f"n_{c}") for c in req]
+    aggs += [F.sum(F.isnan(F.col(c)).cast("int")).alias(f"x_{c}") for c in dbl]
+    row = d.agg(*aggs).first() if aggs else None
+    nulls = {c: row[f"n_{c}"] or 0 for c in req} if row else {}
+    nans = {c: row[f"x_{c}"] or 0 for c in dbl} if row else {}
+    return frame_problems(got, n, dup, nulls, nans)
+
+
 def written_problems(spark, path: str, lo, hi, n: int, req: list[str]) -> list[str]:
-    """쓴 그날 칸: 행 수 = n, (market, minute_start) 중복 0, 필수 칸 빈 값 0."""
+    """쓴 그날 칸을 다시 읽어 df_problems."""
     from pyspark.sql import functions as F
 
     d = (
@@ -156,18 +192,7 @@ def written_problems(spark, path: str, lo, hi, n: int, req: list[str]) -> list[s
             & (F.col("minute_start") < F.lit(int(hi.timestamp())).cast("timestamp"))
         )
     )
-    out = []
-    got = d.count()
-    if got != n:
-        out.append(f"행 수 {got} != {n}")
-    if d.groupBy("market", "minute_start").count().where("count > 1").limit(1).count():
-        out.append("(market, minute_start) 중복")
-    if req:
-        nulls = d.agg(*[F.sum(F.col(c).isNull().cast("int")).alias(c) for c in req]).first()
-        bad = {c: nulls[c] for c in req if nulls[c]}
-        if bad:
-            out.append(f"필수 칸 빈 값 {bad}")
-    return out
+    return df_problems(d, n, req)
 
 
 def record(r: dict, day_checked: bool) -> tuple:
@@ -313,6 +338,13 @@ def main() -> int:
     if n != day_candles:
         print(f"FAIL A-008 {day} 캔들 {day_candles} != 피처 {n}", flush=True)
         return 1
+    # 쓰기 전에 검사: 전에는 운영 표에 먼저 쓰고 검사해, 걸려도 그날 칸이 남았다(14 T-049)
+    req = required(CONTRACTS, TABLE)
+    pre = df_problems(df, n, req)
+    for p in pre:
+        print(f"FAIL ai_ready {TABLE} {day} 쓰기 전 {p}", flush=True)
+    if pre:
+        return 1
     path = f"{a.lake}/delta/ai_ready/{TABLE}"
     w = df.write.format("delta").mode("overwrite")
     # 이미지에 delta 파이썬 꾸러미가 없어 JVM 쪽으로 묻는다
@@ -320,7 +352,7 @@ def main() -> int:
         w = w.option("replaceWhere", replace_where(lo, hi))
     w.save(path)
     # 쓴 그날 칸을 바로 검사: contract는 ai_ready보다 먼저 돌아 그날 표를 못 본다(14 T-046)
-    bad = written_problems(spark, path, lo, hi, n, required(CONTRACTS, TABLE))
+    bad = written_problems(spark, path, lo, hi, n, req)
     for p in bad:
         print(f"FAIL ai_ready {TABLE} {day} {p}", flush=True)
     if bad:

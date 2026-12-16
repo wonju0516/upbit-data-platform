@@ -451,10 +451,6 @@ class NamesTest(unittest.TestCase):
             self.assertIn(" or on(type) ", rules[u], u)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipIf(ex is None, "confluent-kafka 없음")
 class MarketGapTest(unittest.TestCase):
     """24시간 넘는 정지 동안 바뀐 마켓: 저장해 둔 마지막 목록과 비교.
@@ -843,3 +839,7 @@ class MarketAlertRuleTest(unittest.TestCase):
         others = [ln for ln in routes if "=~" in ln and "general-event" in ln]
         self.assertTrue(others and all("마켓 목록 바뀜" not in ln for ln in others))
         self.assertLess(market[0], routes.index(others[0]))
+
+
+if __name__ == "__main__":
+    unittest.main()

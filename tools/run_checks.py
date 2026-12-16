@@ -456,6 +456,9 @@ def main_locked(argv: list[str] | None = None) -> int:
     ap.add_argument("--tables", default="", help="compact·recompress·vacuum: 쉼표로 나눈 표 이름")
     ap.add_argument("--retain-hours", type=int, help="vacuum: 남길 시간 (스트림을 멈춘 뒤에만 0)")
     a = ap.parse_args(argv)
+    if a.out.endswith(".json"):
+        # 앞부분만 받는다: x.json을 주면 x.json.json이 생겨 결과를 못 찾았다(12-16, 13 C-084)
+        ap.error("--out은 이름 앞부분만(.json은 붙이지 않음, 결과는 <앞부분>.json)")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
     from check_scope import finished_day, today_kst
 
@@ -542,21 +545,22 @@ def main_locked(argv: list[str] | None = None) -> int:
                 }
                 result["jobs"][job] = r
                 print(f"### {job} rc={rc} {r}", flush=True)
+                # 실패 판정을 먼저 하고 쓴다: 전에는 code를 갱신하기 전에 써서, 같은 실행의 뒤 작업
+                # (ai_ready --checked)이 실패한 앞 검사를 통과(code 0)로 읽을 수 있었다(14 T-049)
+                stop = False
+                if not alive:
+                    code, stop = GUARD_DIED, True
+                elif rc in INFRA_RC or rc < 0:
+                    code, stop = INFRA, True
+                elif rc != 0 or r["FAIL"] or r["errors"]:
+                    code, stop = FAILED, a.stop_on_fail
                 # 작업마다 결과를 남긴다: 같은 실행의 뒤 작업(ai_ready --checked)이 앞 검사를 본다
                 Path(f"{out}.json").write_text(
                     json.dumps({**result, "code": code}, ensure_ascii=False, indent=1),
                     encoding="utf-8",
                 )
-                if not alive:
-                    code = GUARD_DIED
+                if stop:
                     break
-                if rc in INFRA_RC or rc < 0:
-                    code = INFRA
-                    break
-                if rc != 0 or r["FAIL"] or r["errors"]:
-                    code = FAILED
-                    if a.stop_on_fail:
-                        break
     except BaseException:  # 도중에 터지면 결과 파일에 0(통과)이 남지 않게 한다
         if code == OK:
             code = FAILED
