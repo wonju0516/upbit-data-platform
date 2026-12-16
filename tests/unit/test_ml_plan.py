@@ -87,13 +87,13 @@ class SearchGridTest(unittest.TestCase):
         self.assertNotIn("KRW-BTC", plan.STABLECOINS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DatasetTableTest(unittest.TestCase):
     def test_table_per_feature_version(self):
         self.assertEqual(plan.dataset_table("v1"), "train_dataset")
         self.assertEqual(plan.dataset_table("v2"), "train_dataset_v2")
         with self.assertRaises(ValueError):
             plan.dataset_table("v9")
+
+
+if __name__ == "__main__":
+    unittest.main()

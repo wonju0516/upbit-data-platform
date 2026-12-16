@@ -153,10 +153,6 @@ class ScheduleTest(unittest.TestCase):
             sd.seconds_until(now, "25:00")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _old_build_rows(candles, books, test_start):
     """12-10까지의 train_daily.build_rows(메모리를 줄이기 전). 새 split_rows의 기준."""
     import v1
@@ -254,3 +250,7 @@ class SplitRowsTest(unittest.TestCase):
         tr, te, _ = sd.split_rows(candles, books, ts)
         norm = sd.fit_norm(tr, list(v2.FEATURE_COLUMNS), ["rv_15m"])
         self.assertIsNotNone(sd.vector(te[0], norm))
+
+
+if __name__ == "__main__":
+    unittest.main()

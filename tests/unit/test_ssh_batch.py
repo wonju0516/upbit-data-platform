@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -65,6 +66,7 @@ class EntryTest(unittest.TestCase):
                 0,
             )
             cd.assert_called_once_with(sb.ROOT)
+            self.assertEqual(os.environ.get("UPBIT_BATCH_SOURCE"), "airflow")
         self.assertEqual(calls[0][0], "/usr/bin/python3")
         self.assertEqual(calls[0][1][1], str(sb.ROOT / "tools/run_checks.py"))
         self.assertEqual(calls[0][1][-1], "gold")

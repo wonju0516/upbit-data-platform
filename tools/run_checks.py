@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import os
 import re
 import subprocess
 import sys
@@ -509,7 +510,9 @@ def main_locked(argv: list[str] | None = None) -> int:
     )
     work_mark.start(work_mark.DEFAULT, f"실행기: 검사 {' '.join(a.jobs)} ({a.date})")
     guard = None
-    result = {"date": a.date, "jobs": {}, "start": time.strftime("%F %T")}
+    # airflow: 전용 SSH 진입점(tools/ssh_batch.py)이 부른 일일 배치. 그 밖은 manual(06 3절)
+    source = "airflow" if os.environ.get("UPBIT_BATCH_SOURCE") == "airflow" else "manual"
+    result = {"date": a.date, "jobs": {}, "start": time.strftime("%F %T"), "source": source}
     code = OK
     try:
         guard = subprocess.Popen(

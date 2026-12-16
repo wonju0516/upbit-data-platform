@@ -27,15 +27,16 @@ def rewrote(r) -> bool:
 def not_passed(day: str, jobs=CHECKED_BY, probes: Path | None = None) -> list[str]:
     """이 날짜에 jobs가 마지막으로 돈 결과가 통과가 아닌 것.
 
-    결과 파일은 probes 아래 이름에 날짜가 든 *.json 가운데 본문 date가 그날이고 jobs가 있는 것
-    (기본 이름 checks_<날짜>_*와 --out 이름 모두). 통과로 치지 않는 것: 결과가 없음, 실패, 같은 실행
-    안에 다른 실패(파일 code가 0이 아님), 그 통과보다 뒤에 GOLD_WRITERS가 성공함.
+    결과 파일은 probes 바로 아래 *.json 가운데 본문 date가 그날이고 jobs가 있는 것
+    (기본 이름 checks_<날짜>_*와 --out 이름 모두, 이름에 날짜가 없어도 셈 — 14 T-051).
+    통과로 치지 않는 것: 결과가 없음, 실패, 같은 실행 안에 다른 실패(파일 code가 0이 아님),
+    그 통과보다 뒤에 GOLD_WRITERS가 성공함.
     순서는 수정 시각, 같으면 이름.
     """
     base = probes or Path("data/probes")
     latest: dict = {}
     wrote = -1
-    files = sorted(base.glob(f"*{day}*.json"), key=lambda f: (f.stat().st_mtime, f.name))
+    files = sorted(base.glob("*.json"), key=lambda f: (f.stat().st_mtime, f.name))
     for i, f in enumerate(files):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))

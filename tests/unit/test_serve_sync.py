@@ -115,10 +115,6 @@ class SchemaAlterTest(unittest.TestCase):
             self.assertIn(col, ss.TABLES[table][0])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ListedTest(unittest.TestCase):
     """화면 마켓 목록에서 업비트 목록에서 빠진 마켓(폐지·옛 이름)을 뺀다(14 T-035)."""
 
@@ -141,3 +137,7 @@ class ListedTest(unittest.TestCase):
     def test_delete_sql_only_market_table(self):
         self.assertIn("market <> ALL(%s)", ss.unlisted_delete_sql())
         self.assertTrue(ss.unlisted_delete_sql().startswith("DELETE FROM serve_market_current"))
+
+
+if __name__ == "__main__":
+    unittest.main()

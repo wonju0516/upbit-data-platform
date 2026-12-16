@@ -47,6 +47,18 @@ UPSTREAM = {
 # 되고 Airflow가 그날 실행을 실패로 표시한다(VACUUM이 늘 돌아 실패한 날도 '성공'으로
 # 보이던 것, 14 T-034).
 VERDICT = "verdict"
+# 셋 다 gold만 기다려 한 번에 하나씩 돌 때(max_active_tasks=1) 고르는 순서가 정해지지 않아,
+# 하루 전체 contract(약 2시간 20분)가 대사보다 먼저 돈 날은 대사 결과가 오후에야 나왔다
+# (12-15: contract 11:10~13:32, recon 13:32, 14 T-050). 짧은 대사를 먼저 돌린다(제안 12-16)
+PRIORITY = {"recon": 3, "recon_candles": 2}
+
+
+def priority(job: str) -> int:
+    if job not in JOBS:
+        raise ValueError(f"모르는 작업: {job}")
+    return PRIORITY.get(job, 1)
+
+
 SCHEDULE = "30 10 * * *"
 # 첫 구간 시작. 켤 때 지난 날짜(12-02~12-05)를 몰아서 다시 돌리지 않게 12-06부터 잡는다.
 # 이 시각부터 하루 뒤(12-07 10:30)에 처음 돌고 대상은 12-06이다.
@@ -219,7 +231,7 @@ else:
             "execution_timeout": timedelta(hours=4),
             "on_failure_callback": notify_failure,
         },
-        tags=["daily", "not-deployed"],
+        tags=["daily"],
     ) as dag:
         tasks = {}
         for job, upstream, _ in daily_plan(datetime(2026, 12, 3, 10, 30, tzinfo=KST)):
@@ -228,6 +240,8 @@ else:
                 python_callable=execute_step,
                 op_kwargs={"job": job},
                 trigger_rule=trigger_rule(job),
+                priority_weight=priority(job),
+                weight_rule="absolute",
             )
             for prev in upstream:
                 tasks[prev] >> tasks[job]

@@ -132,6 +132,13 @@ class DailyPlanTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             dc.trigger_rule("nope")
 
+    def test_short_recons_run_before_contract(self):
+        # 12-15 contract가 먼저 돌아 대사가 13:32에야 시작(14 T-050)
+        self.assertGreater(dc.priority("recon"), dc.priority("recon_candles"))
+        self.assertGreater(dc.priority("recon_candles"), dc.priority("contract"))
+        with self.assertRaises(ValueError):
+            dc.priority("nope")
+
     def test_first_run_targets_1206_not_older_days(self):
         first_end = dc.FIRST_INTERVAL_START + timedelta(days=1)
         self.assertEqual(dc.target_date(first_end), "2026-12-06")
@@ -152,6 +159,8 @@ class DailyPlanTest(unittest.TestCase):
         self.assertEqual(
             getattr(verdict.trigger_rule, "value", verdict.trigger_rule), "all_success"
         )
+        for job in dc.JOBS:
+            self.assertEqual(dc.dag.get_task(job).priority_weight, dc.priority(job))
         # 실행 상태를 정하는 마지막 단계는 판정 하나
         self.assertEqual({t.task_id for t in dc.dag.leaves}, {dc.VERDICT})
 

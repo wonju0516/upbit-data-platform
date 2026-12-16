@@ -71,6 +71,8 @@ def main(stream=None, execute=os.execv) -> int:
     # 사용자 환경의 PYTHONPATH 등으로 다른 모듈이 끼어들지 않게 한다.
     for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "LD_PRELOAD"):
         os.environ.pop(key, None)
+    # 결과 파일에 source=airflow로 남는다. exporter는 이것만 일일 배치 완료로 센다(06 3절)
+    os.environ["UPBIT_BATCH_SOURCE"] = "airflow"
     execute("/usr/bin/python3", ["/usr/bin/python3", str(ROOT / "tools/run_checks.py"), *args])
     return 0
 

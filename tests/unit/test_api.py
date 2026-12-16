@@ -183,10 +183,6 @@ class ApiTest(unittest.TestCase):
                 os.environ["UPBIT_SERVE_DSN"] = old
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WebFilesTest(unittest.TestCase):
     def test_index_is_revalidated_and_assets_are_long_lived(self):
         import tempfile
@@ -203,3 +199,7 @@ class WebFilesTest(unittest.TestCase):
             self.assertEqual(c.get("/").headers["cache-control"], "no-cache")
             self.assertIn("immutable", c.get("/assets/index-abc.js").headers["cache-control"])
             self.assertEqual(c.get("/nope.js").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
