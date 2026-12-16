@@ -89,8 +89,32 @@ class ExitCodeTest(unittest.TestCase):
             self.assertEqual(rc.result_code({"mismatches": len(bad)}), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class WsOnlyTest(unittest.TestCase):
+    """REST 보충이 섞인 분은 실시간만 일치율에서 빠지고 전체 일치율에는 남는다(14 T-051)."""
+
+    def test_rest_minutes_leave_ws_counts(self):
+        off = {60: BASE, 120: BASE, 180: BASE}
+        mine = {60: vol("9"), 120: BASE, 180: BASE}  # 60은 실시간 분인데 틀림
+        hours, bad = rc.judge(mine, off, set(), 0, rest_minutes={120, 180})
+        h = hours[0]
+        self.assertEqual((h["official"], h["match"]), (3, 2))
+        self.assertEqual((h["ws_official"], h["ws_match"]), (1, 0))
+        self.assertEqual(len(bad), 1)
+
+    def test_all_rest_day_has_no_ws_minutes(self):
+        off = {60 * i: BASE for i in range(1, 4)}
+        hours, _ = rc.judge(dict(off), off, set(), 0, rest_minutes=set(off))
+        self.assertEqual((hours[0]["match"], hours[0]["ws_official"]), (3, 0))
+
+    def test_gap_missing_counts_in_ws_too(self):
+        hours, _ = rc.judge({}, {60: BASE}, {60}, 0)
+        self.assertEqual((hours[0]["ws_official"], hours[0]["ws_gap_missing"]), (1, 1))
+
+    def test_rename_carries_rest_minutes(self):
+        gap_of, rest_of = defaultdict(set), defaultdict(set)
+        rest_of["KRW-OLD"] = {60}
+        rc.apply_renames({"KRW-OLD": {}}, gap_of, {"KRW-OLD": ("KRW-NEW", 10)}, rest_of)
+        self.assertEqual(rest_of["KRW-NEW"], {60})
 
 
 class RenameTest(unittest.TestCase):
@@ -208,3 +232,7 @@ class SkippedKindTest(unittest.TestCase):
             {"market": "B", "kind": "unexplained", "warn": True},
         ]
         self.assertEqual(rc.skipped_warnings(details), ["B"])
+
+
+if __name__ == "__main__":
+    unittest.main()

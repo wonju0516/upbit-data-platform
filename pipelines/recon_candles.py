@@ -5,6 +5,9 @@
 rounded는 OHLC가 같고 거래량만 비율 1e-15 이하로 다른 분으로, 일치에 넣지 않고 원인 분류로만 센다.
 그 마켓의 그 분에 공백(has_gap)이 기록돼 있으면 gap_missing으로 따로 센다.
 일치율은 마켓 × 1시간 칸으로도 본다(09 9-2절 P2).
+REST로 보충한 체결이 한 건이라도 섞인 분은 '실시간만' 일치율(ws_*)에서 뺀다: 계획 정지처럼
+하루 전체가 REST 보충이면 전체 일치율은 REST 체결 합 = 공식 REST 캔들만 보여 주고 실시간 수집
+경로의 정확도는 보여 주지 않는다(14 T-051).
 코드 이름 변경(예: 12-09 KRW-CPOOL→KRW-CLEAR): 업비트는 새 코드로 그날 전체 캔들을 주고
 우리는 같은 시간을 옛 코드로 가진다. 옛 코드(공식 조회 404)의 우리 캔들이 새 코드 공식 캔들과
 겹치는 분에서 모두 일치하고, 그런 새 코드가 하나뿐이며, 겹침이 MIN_RENAME_OVERLAP분 이상일
@@ -32,6 +35,8 @@ OFFICIAL = (
 TINY = Decimal("1e-8")
 RELATIVE = Decimal("1e-15")
 KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "only_ours")
+# 실시간만: REST 보충 체결이 없는 공식 분. 판정한 분 = ws_official - ws_gap_missing
+WS_KEYS = ("ws_official", "ws_match", "ws_gap_missing")
 SETTLE = 900  # 오늘을 볼 때 최근 15분은 아직 만드는 중이라 뺀다
 MIN_RENAME_OVERLAP = 10  # 이름 변경으로 볼 최소 겹침 분(우연히 같은 짧은 구간을 막음)
 # 마켓 목록은 5분마다 받는다. 가장 최근 목록보다 이만큼 앞에서 끝난 마켓을 '목록에서 빠짐'으로 본다
@@ -88,9 +93,10 @@ def compare(a, b):
     return "rounded" if gap <= b[4] * RELATIVE else "diff"
 
 
-def judge(mine, off, gap_minutes, t0):
-    """한 마켓을 시간별로 센다. mine·off는 {분: (O,H,L,C,V)}, gap_minutes는 이 마켓의 공백 분."""
-    hours = defaultdict(lambda: dict.fromkeys(KEYS, 0))
+def judge(mine, off, gap_minutes, t0, rest_minutes=frozenset()):
+    """한 마켓을 시간별로 센다. mine·off는 {분: (O,H,L,C,V)}, gap_minutes는 이 마켓의 공백 분,
+    rest_minutes는 REST 보충 체결이 섞인 분(실시간만 일치율에서 뺌)."""
+    hours = defaultdict(lambda: dict.fromkeys(KEYS + WS_KEYS, 0))
     bad = []
     for t in sorted(off.keys() | mine.keys()):
         h = hours[(t - t0) // 3600]
@@ -99,11 +105,15 @@ def judge(mine, off, gap_minutes, t0):
             bad.append([t, "only_ours"])
             continue
         h["official"] += 1
+        ws = t not in rest_minutes
+        h["ws_official"] += ws
         verdict = compare(mine[t], off[t]) if t in mine else "missing"
         if verdict == "match":
             h["match"] += 1
+            h["ws_match"] += ws
         elif verdict == "missing" and t in gap_minutes:
             h["gap_missing"] += 1
+            h["ws_gap_missing"] += ws
         else:
             h[verdict] += 1
             bad.append([t, verdict])
@@ -134,13 +144,15 @@ def find_renames(ours, offs, skipped):
     return out
 
 
-def apply_renames(ours, gap_of, renames):
+def apply_renames(ours, gap_of, renames, rest_of=None):
     """옛 코드 분을 새 코드로 옮긴다. 새 코드에 이미 있는 분은 그대로 둔다(새 코드 우선)."""
     for old, (new, _) in renames.items():
         merged = dict(ours.get(old, {}))
         merged.update(ours.get(new, {}))
         ours[new] = merged
         gap_of[new] = gap_of[new] | gap_of[old]
+        if rest_of is not None:
+            rest_of[new] = rest_of[new] | rest_of[old]
 
 
 def classify_skipped(skipped, renames, ours, status):
@@ -221,6 +233,16 @@ def main():
         .where(F.col("m") < t1)
         .collect()
     )
+    # REST로 보충한 체결이 섞인 (마켓, 분). Gold 캔들에는 출처 칸이 없어 Silver에서 본다
+    rest = (
+        spark.read.format("delta")
+        .load(f"{a.lake}/delta/silver/silver_trade")
+        .where((F.col("event_date") == F.lit(a.date)) & (F.col("source") == "upbit_rest"))
+        .select("market", F.unix_seconds(F.date_trunc("minute", "event_at")).alias("m"))
+        .where(F.col("m") < t1)
+        .distinct()
+        .collect()
+    )
     # 우리 데이터가 하나도 없는 마켓도 봐야 하므로 전체 마켓 목록을 쓴다
     listed = spark.read.format("delta").load(f"{a.lake}/delta/gold/dim_market")
     markets = {r["market"] for r in listed.select("market").distinct().collect()}
@@ -240,11 +262,14 @@ def main():
     gap_of = defaultdict(set)
     for r in gaps:
         gap_of[r["market"]].add(r["m"])
+    rest_of = defaultdict(set)
+    for r in rest:
+        rest_of[r["market"]].add(r["m"])
     ours = defaultdict(dict)
     for r in rows:
         ours[r["market"]][r["m"]] = tuple(r)[2:]
 
-    hours = defaultdict(lambda: {**dict.fromkeys(KEYS, 0), "gap_minutes": 0})
+    hours = defaultdict(lambda: {**dict.fromkeys(KEYS + WS_KEYS, 0), "gap_minutes": 0})
     for m in {r["m"] for r in gaps}:
         hours[(m - t0) // 3600]["gap_minutes"] += 1
     cells = []  # 마켓 × 1시간: [마켓, 시간, 일치, 판정한 분]
@@ -257,7 +282,7 @@ def main():
             print(f"{a.date} 공식 조회 {i + 1}/{len(markets)}", flush=True)
     skipped = [m for m in markets if offs[m] is None]
     renames = find_renames(ours, offs, skipped)
-    apply_renames(ours, gap_of, renames)
+    apply_renames(ours, gap_of, renames, rest_of)
     for old, (new, n) in renames.items():
         print(f"[recon] 이름 변경 {old} → {new}: 겹친 {n}분 모두 일치", flush=True)
     details = classify_skipped(skipped, renames, ours, status)
@@ -269,7 +294,7 @@ def main():
         off = offs[market]
         if off is None:
             continue
-        counts, wrong = judge(ours.get(market, {}), off, gap_of[market], t0)
+        counts, wrong = judge(ours.get(market, {}), off, gap_of[market], t0, rest_of[market])
         for h, c in counts.items():
             for k, v in c.items():
                 hours[h][k] += v
@@ -307,7 +332,7 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False)
     os.replace(tmp, os.path.join(a.out, f"{a.date}.json"))
-    total = {k: sum(h[k] for h in hours.values()) for k in KEYS}
+    total = {k: sum(h[k] for h in hours.values()) for k in KEYS + WS_KEYS}
     print(f"[recon] {a.date} 마켓 {result['markets']} {total}")
     print(f"[recon] 마켓×시간 {len(cells)}칸, 최소 {result['market_hour_min']}")
     code = result_code(result)
