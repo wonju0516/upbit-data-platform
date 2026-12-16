@@ -784,7 +784,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(upbit_market_change_info) or vector(0)), 0) or vector(0)",
+     "expr": "clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(max_over_time(upbit_market_change_info[10m])) or vector(0)), 0) or vector(0)",
      "legendFormat": "__auto",
      "instant": false,
      "range": true
@@ -795,7 +795,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "max_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(upbit_market_change_info) or vector(0)), 0) or vector(0))[$__range:15s]) + clamp_min(max_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(upbit_market_change_info) or vector(0)), 0) or vector(0))[$__range:15s]) - min_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(upbit_market_change_info) or vector(0)), 0) or vector(0))[$__range:15s]), 0.02)",
+     "expr": "max_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(max_over_time(upbit_market_change_info[10m])) or vector(0)), 0) or vector(0))[$__range:15s]) + clamp_min(max_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(max_over_time(upbit_market_change_info[10m])) or vector(0)), 0) or vector(0))[$__range:15s]) - min_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(max_over_time(upbit_market_change_info[10m])) or vector(0)), 0) or vector(0))[$__range:15s]), 0.02)",
      "legendFormat": "B",
      "instant": false,
      "range": true
@@ -806,7 +806,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "min_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(upbit_market_change_info) or vector(0)), 0) or vector(0))[$__range:15s])",
+     "expr": "min_over_time((clamp_min(sum(grafana_alerting_alerts{state=\"alerting\"}) - (count(max_over_time(upbit_market_change_info[10m])) or vector(0)), 0) or vector(0))[$__range:15s])",
      "legendFormat": "C",
      "instant": false,
      "range": true

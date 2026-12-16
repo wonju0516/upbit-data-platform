@@ -361,7 +361,9 @@ class NamesTest(unittest.TestCase):
         exprs = [t["expr"] for t in panel["targets"]]
         self.assertTrue(exprs)
         for e in exprs:
-            self.assertIn("count(upbit_market_change_info) or vector(0)", e)
+            # 경보 식(max_over_time 10분)과 같아야 만료 뒤 10분 거짓 숫자가 안 뜬다(12-15 검토)
+            self.assertIn("count(max_over_time(upbit_market_change_info[10m])) or vector(0)", e)
+            self.assertNotIn("count(upbit_market_change_info)", e)
             self.assertIn("clamp_min(", e)
 
     def test_urgent_rules_repeat_general_expression(self):
@@ -371,11 +373,30 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (42, 13)
+            (len(rules), len(urgent)), (43, 13)
         )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀,
-        # 12-15 운영 장치·마켓 목록 멈춤
+        # 12-15 운영 장치·마켓 목록 멈춤, 12-16 감시 대상 응답 없음
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
+
+    def test_templates_survive_missing_value(self):
+        # 14 T-048: 값이 없을 때 $values.A.Value가 nil이라 메시지 틀이 깨졌다
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("$values.A.Value", text)
+        self.assertIn("{{ with $values.A }}", text)
+
+    def test_monitor_targets_and_recon_stale_nodata(self):
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        block = text[text.index("uid: monitor-target-down") :][:1500]
+        for job in ("containers", "watcher", "serve"):
+            self.assertIn(job, block.split("expr:")[1].split("}}")[0])
+        stale = text[text.index("uid: recon_stale") :][:300]
+        # PC가 꺼져 지표가 없을 때 거짓으로 울렸다. PC 꺼짐은 pc-down이 알린다
+        self.assertIn("noDataState: OK", stale)
 
     def test_batch_slow_rule(self):
         """1분 주기보다 오래 걸리는 배치가 5분 이어지면 알린다 (09 M51)."""
@@ -625,6 +646,19 @@ class OpsTest(unittest.TestCase):
                 with open(p, "w") as f:
                     f.write(bad)
                 self.assertEqual(ex.file_age("win_mem", p, now), ex.OPS_MISSING_S, bad)
+
+    def test_win_mem_future_time_is_missing(self):
+        # mem_guard는 5초 넘게 미래인 시각을 버리는데 exporter는 0초(정상)로 봐 경보가 안 났다
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as d:
+            p = f"{d}/w.txt"
+            now = time.time()
+            for t, want in ((now + 10, ex.OPS_MISSING_S), (now + 3, 0.0)):
+                with open(p, "w") as f:
+                    f.write(f"{t} 88")
+                self.assertEqual(ex.file_age("win_mem", p, now), want, t - now)
 
     def test_broken_frag_is_error(self):
         self.assertIn(

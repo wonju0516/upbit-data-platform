@@ -214,7 +214,9 @@ def file_age(name: str, path: str, now: float) -> float:
             t, pct = f.read().split()
         if not 0 < int(pct) <= 100:
             return OPS_MISSING_S
-        return max(0.0, now - float(t))
+        age = now - float(t)
+        # mem_guard와 같은 기준: 5초 넘게 미래면 못 읽은 것으로 본다(Gemini 검토 12-15)
+        return OPS_MISSING_S if age < -5 else max(0.0, age)
     except (OSError, ValueError):
         return OPS_MISSING_S
 
