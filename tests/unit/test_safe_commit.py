@@ -128,6 +128,17 @@ class SafeCommitTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("z.md", err)
 
+    def test_bad_scope_refused_before_verify(self):
+        # 12-16: record(spark)를 verify 뒤에야 훅이 거절했다. verify를 부르기 전에 거절해야 한다
+        (self.root / "a.md").write_text("s\n")
+        self.msg.write_text("docs(spark): 바꾼다\n\n이유\n")
+        before = self.head()
+        rc, err = self.run_sc(["a.md"], verify=FAIL)
+        self.assertEqual(rc, 1)
+        self.assertIn("커밋 메시지", err)
+        self.assertNotIn("verify", err)
+        self.assertEqual(self.head(), before)
+
     def test_verify_fail_no_commit(self):
         (self.root / "a.md").write_text("d\n")
         before = self.head()

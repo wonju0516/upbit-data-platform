@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_commit_msg as ccm  # noqa: E402
 import pre_commit_check as pcc  # noqa: E402
 
 WSL_FLAKE = ("UtilAcceptVsock", "Wsl/Service/", "0x8007274c")
@@ -119,6 +120,14 @@ def main(argv: list[str] | None = None, verify_cmd: list[str] | None = None) -> 
         return _commit(root, a, verify_cmd)
 
 
+def message_problems(root: Path, message: str, files: list[str]) -> list[str]:
+    """commit-msg 훅과 같은 검사. 원장은 커밋할 파일이면 작업 트리, 아니면 HEAD 것을 쓴다."""
+    path = ccm.ledger.LEDGER_PATH
+    head = git(root, "show", f"HEAD:{path}").stdout or None
+    led = (root / path).read_text(encoding="utf-8") if path in files else head
+    return ccm.check(message, led, files, head)
+
+
 def _commit(root: Path, a, verify_cmd: list[str] | None) -> int:
     msg = Path(a.message_file)
     if not msg.is_file() or not msg.read_text(encoding="utf-8").strip():
@@ -132,6 +141,13 @@ def _commit(root: Path, a, verify_cmd: list[str] | None) -> int:
     extra = already - set(a.files)
     if extra:
         print(f"거절: 적지 않은 파일이 이미 스테이징됨 {sorted(extra)}", file=sys.stderr)
+        return 1
+
+    # 메시지 형식(type·scope·트레일러)을 verify 앞에서 본다: 범위 이름을 짐작으로 써서
+    # verify 몇 분을 돌린 뒤에야 commit-msg 훅에 거절된 일(12-16, 13 C-084)
+    errs = message_problems(root, msg.read_text(encoding="utf-8"), a.files)
+    if errs:
+        print("거절: 커밋 메시지\n  " + "\n  ".join(errs), file=sys.stderr)
         return 1
 
     ok, tail = run_verify(root, verify_cmd or ["./verify.sh"])
