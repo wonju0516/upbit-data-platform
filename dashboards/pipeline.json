@@ -502,8 +502,8 @@
   {
    "id": 6,
    "type": "stat",
-   "title": "Gold 대사 일치율",
-   "description": "",
+   "title": "공식 캔들 일치율 (가장 최근 하루)",
+   "description": "가장 최근에 대사한 UTC 하루(한국 9시 시작)의 일치율. 매일 약 11시(KST) 일일 배치가 어제까지 갱신합니다. 공백으로 빠진 분은 뺍니다. 판정한 분이 공식 분의 절반 이하인 날은 값이 없습니다(-).",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -540,7 +540,8 @@
      "displayName": "공식 1분 캔들과 같은 비율",
      "decimals": 2,
      "min": 0,
-     "max": 4
+     "max": 4,
+     "noValue": "-"
     },
     "overrides": []
    },
@@ -570,7 +571,7 @@
       "type": "prometheus",
       "uid": "prom"
      },
-     "expr": "sum(upbit_recon_match_minutes) / (sum(upbit_recon_official_minutes) - sum(upbit_recon_gap_missing_minutes))",
+     "expr": "max(upbit_recon_last_ratio)",
      "legendFormat": "__auto",
      "instant": false,
      "range": true
@@ -2357,7 +2358,7 @@
    "id": 25,
    "type": "canvas",
    "title": "시간별 일치율 (최근 7일 × 24시간)",
-   "description": "열은 한국 시각이고 하루는 09시에 시작(UTC 날짜, 업비트 일봉 기준). 회색은 수집이 끊겨 공백으로 기록된 시간, 어두운 칸은 아직 대사 안 함",
+   "description": "열은 한국 시각이고 하루는 09시에 시작(UTC 날짜, 업비트 일봉 기준). 회색은 수집이 끊겨 공백으로 기록된 시간, 어두운 칸은 아직 대사 안 함. UTC 하루 단위이고 매일 약 11시(KST) 일일 배치가 어제까지 갱신합니다",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -10380,7 +10381,7 @@
    "id": 26,
    "type": "table",
    "title": "일 단위 대사 요약",
-   "description": "일치율은 공백으로 기록돼 빠진 분을 뺀 값. 반올림: 거래량만 10^-15 비율 이하로 다른 분(불일치에 포함). 공백 분: 공백이 기록된 분(REST로 채운 분 포함)",
+   "description": "UTC 하루 단위, 매일 약 11시(KST) 일일 배치가 어제까지 갱신. 일치율은 공백으로 기록돼 빠진 분을 뺀 값이고, 판정한 분이 공식 분의 절반 이하인 날은 '-'. 실시간만: REST로 보충한 체결이 섞인 분을 뺀 일치율(하루 전체가 REST 보충이면 '-'). 반올림: 거래량만 10^-15 비율 이하로 다른 분(불일치에 포함). 공백 분: 공백이 기록된 분(REST로 채운 분 포함)",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -10512,6 +10513,54 @@
         "value": 105
        }
       ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "실시간만"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "#ef6f6c",
+           "value": null
+          },
+          {
+           "color": "#e8b54f",
+           "value": 0.95
+          },
+          {
+           "color": "#66c29a",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
      }
     ]
    },
@@ -10573,6 +10622,18 @@
      "instant": true,
      "range": false,
      "format": "table"
+    },
+    {
+     "refId": "E",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prom"
+     },
+     "expr": "max by (date, complete) (upbit_recon_ws_ratio)",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
     }
    ],
    "transformations": [
@@ -10589,10 +10650,11 @@
       "indexByName": {
        "date": 0,
        "Value #A": 1,
-       "Value #B": 2,
-       "Value #C": 3,
-       "Value #D": 4,
-       "complete": 5
+       "Value #E": 2,
+       "Value #B": 3,
+       "Value #C": 4,
+       "Value #D": 5,
+       "complete": 6
       },
       "renameByName": {
        "date": "날짜",
@@ -10600,7 +10662,8 @@
        "Value #A": "일치율",
        "Value #B": "마켓×시간 최소",
        "Value #C": "반올림",
-       "Value #D": "공백 분"
+       "Value #D": "공백 분",
+       "Value #E": "실시간만"
       }
      }
     }

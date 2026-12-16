@@ -58,7 +58,24 @@ FRAG_FILE = os.environ.get("FRAG_FILE", "/app/data/ops/frag.json")
 WIN_MEM_FILE = os.environ.get("WIN_MEM_FILE", "/app/data/ops/win_mem.txt")
 OPS_MISSING_S = 10**9
 RECON_DAYS = 7
+# 일일 배치 결과(tools/run_checks.py 기본 이름 checks_<대상 날짜>_<시각>.json). 06 3절 14시 경보
+PROBES_DIR = os.environ.get("PROBES_DIR", "/app/data/probes")
+CHECK_FILE = re.compile(r"^checks_(\d{4}-\d\d-\d\d)_\d{6}\.json$")
+# dags/daily_checks.py JOBS와 같음(시험이 비교). 모두 통과한 날이 '일일 배치 완료'
+DAILY_JOBS = (
+    "compact",
+    "silver",
+    "gold_recompute",
+    "gold",
+    "recon",
+    "recon_candles",
+    "contract",
+    "ai_ready",
+    "compact_gold",
+    "vacuum_daily",
+)
 RECON_KEYS = ("official", "match", "rounded", "diff", "missing", "gap_missing", "gap_minutes")
+WS_KEYS = ("ws_official", "ws_match", "ws_gap_missing")  # pipelines/recon_candles.py와 같음
 LAYERS = ("bronze", "silver", "gold")
 SOURCES = (
     "ingest",
@@ -69,6 +86,7 @@ SOURCES = (
     "tables",
     "files",
     "recon",
+    "daily",
     "markets",
     "queries",
     "hdfs",
@@ -659,10 +677,22 @@ class Exporter:
             for key, value in total.items():
                 out.add(f"upbit_recon_{key.removesuffix('_minutes')}_minutes", value, **label)
             judged = total["official"] - total["gap_missing"]
-            if ratios:
+            # 하루도 시간 칸과 같은 기준: 판정한 분이 공식 분의 절반 이하면 일치율을 내지 않는다
+            # (거의 공백인 날 4/4=100%로 보이던 것, 14 T-051). 표에서는 '-'
+            day_ok = judged * 2 > total["official"]
+            if ratios and day_ok:
                 out.add("upbit_recon_ratio", total["match"] / judged, **label)
                 # 마켓 × 1시간 칸의 최소 일치율 (09 9-2절 P2)
                 out.add("upbit_recon_min_hour_ratio", r["market_hour_min"], **label)
+                if i == 0:  # 대표 카드: 7일 합이 아니라 가장 최근 하루
+                    out.add("upbit_recon_last_ratio", total["match"] / judged, date=r["date"])
+            # 실시간만(REST 보충이 섞인 분 제외). 이 칸이 없는 옛 결과는 내지 않는다
+            ws = {k: sum(v.get(k, 0) for v in r["hours"].values()) for k in WS_KEYS}
+            ws_judged = ws["ws_official"] - ws["ws_gap_missing"]
+            if any(k in v for v in r["hours"].values() for k in WS_KEYS):
+                out.add("upbit_recon_ws_judged_minutes", ws_judged, **label)
+                if ws_judged * 2 > ws["ws_official"]:
+                    out.add("upbit_recon_ws_ratio", ws["ws_match"] / ws_judged, **label)
             _, m, d = r["date"].split("-")
             out.add("upbit_recon_day", int(m) + int(d) / 100, day=f"d{i}")
             if i == 0:
@@ -675,6 +705,62 @@ class Exporter:
                     date=r["date"],
                     markets=",".join(warn) or "-",
                 )
+
+    def daily(self, out):
+        """일일 배치가 작업마다 마지막으로 통과한 대상 날짜와, 모든 작업이 통과한 마지막 날짜.
+
+        Airflow가 부른 실행(source=airflow, 이 칸이 생기기 전 결과는 칸 없음)만 센다:
+        손으로 다시 돌린 검사는 배치 완료로 치지 않는다(06 3절).
+        같은 날 같은 작업은 가장 늦게 쓴 결과만 본다. 값은 대상 날짜(UTC 날짜, 일일 배치의 전날)의
+        UTC 자정 epoch 초이고, 경보가 지금 시각과 빼서 본다.
+        """
+        latest = {}
+        for name in os.listdir(PROBES_DIR):
+            m = CHECK_FILE.match(name)
+            if not m:
+                continue
+            path = os.path.join(PROBES_DIR, name)
+            try:
+                at = os.stat(path).st_mtime
+                with open(path, encoding="utf-8") as f:
+                    d = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if (
+                not isinstance(d, dict)
+                or d.get("date") != m[1]
+                or d.get("source", "airflow") != "airflow"
+                or not isinstance(d.get("jobs"), dict)
+            ):
+                continue
+            clean = d.get("code") == 0
+            for job, r in d["jobs"].items():
+                if job not in DAILY_JOBS:
+                    continue
+                ok = (
+                    clean
+                    and isinstance(r, dict)
+                    and r.get("rc") == 0
+                    and not r.get("FAIL")
+                    and not r.get("errors")
+                )
+                key = (m[1], job)
+                if key not in latest or (at, name) > latest[key][:2]:
+                    latest[key] = (at, name, ok)
+        done = {}
+        for (day, job), (_, _, ok) in latest.items():
+            if ok:
+                done.setdefault(job, set()).add(day)
+
+        def sec(day):
+            return int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+
+        for job in DAILY_JOBS:
+            if done.get(job):
+                out.add("upbit_daily_job_done_date_seconds", sec(max(done[job])), job=job)
+        days = set.intersection(*(done.get(j, set()) for j in DAILY_JOBS))
+        if days:
+            out.add("upbit_daily_batch_completed_date_seconds", sec(max(days)))
 
     def markets(self, out):
         """업비트 마켓 목록(수집기가 5분마다 Kafka에 씀)에서 상장폐지·이름 변경·새 상장을 찾는다."""

@@ -1,8 +1,10 @@
 import json
+import os
 import re
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -315,6 +317,131 @@ class ExporterTest(unittest.TestCase):
         v = self.recon({"0": {"official": 100, "match": 10, "gap_missing": 90}})
         self.assertEqual(v['upbit_recon_hour_ratio{day="d0",slot="00"}'], "-1")
 
+    def test_recon_mostly_gap_day_has_no_ratio(self):
+        # 11-28처럼 하루 거의 전체가 공백: 한 시간만 판정돼도 하루 100%로 나가면 안 된다(T-051)
+        v = self.recon(
+            {
+                "0": {"official": 4, "match": 4},
+                "1": {"official": 126418, "match": 0, "gap_missing": 126418},
+            }
+        )
+        self.assertNotIn('upbit_recon_ratio{date="2026-11-30",complete="예"}', v)
+        self.assertNotIn('upbit_recon_last_ratio{date="2026-11-30"}', v)
+        self.assertEqual(v['upbit_recon_hour_ratio{day="d0",slot="00"}'], "1.0")
+
+    def test_recon_last_ratio_is_newest_day_only(self):
+        v = self.recon({"0": {"official": 100, "match": 99}})
+        self.assertAlmostEqual(float(v['upbit_recon_last_ratio{date="2026-11-30"}']), 0.99)
+
+    def test_recon_ws_ratio_separate(self):
+        h = {"official": 100, "match": 99, "ws_official": 10, "ws_match": 9, "ws_gap_missing": 0}
+        v = self.recon({"0": h})
+        self.assertAlmostEqual(
+            float(v['upbit_recon_ws_ratio{date="2026-11-30",complete="예"}']), 0.9
+        )
+        self.assertEqual(v['upbit_recon_ws_judged_minutes{date="2026-11-30",complete="예"}'], "10")
+
+    def test_recon_all_rest_day_has_no_ws_ratio(self):
+        h = {"official": 100, "match": 100, "ws_official": 0, "ws_match": 0, "ws_gap_missing": 0}
+        v = self.recon({"0": h})
+        self.assertNotIn('upbit_recon_ws_ratio{date="2026-11-30",complete="예"}', v)
+        self.assertEqual(v['upbit_recon_ws_judged_minutes{date="2026-11-30",complete="예"}'], "0")
+
+    def test_old_recon_file_has_no_ws_metrics(self):
+        v = self.recon({"0": {"official": 100, "match": 100}})
+        self.assertFalse(any("ws_" in k for k in v))
+
+
+class DailyBatchTest(unittest.TestCase):
+    """일일 배치 완료 날짜(06 3절 14시 경보)."""
+
+    OK = {"rc": 0, "FAIL": 0, "errors": 0}
+
+    def daily(self, files):
+        with tempfile.TemporaryDirectory() as d:
+            for i, (name, body) in enumerate(files):
+                p = Path(d) / name
+                p.write_text(body if isinstance(body, str) else json.dumps(body))
+                os.utime(p, (1000 + i, 1000 + i))
+            with mock.patch.object(ex, "PROBES_DIR", d):
+                out = ex.Out()
+                ex.Exporter().daily(out)
+        return values(out)
+
+    def result_file(self, day, jobs, code=0, source="airflow", t="103000"):
+        body = {"date": day, "jobs": jobs, "code": code}
+        if source is not None:
+            body["source"] = source
+        return (f"checks_{day}_{t}.json", body)
+
+    def test_same_jobs_as_dag(self):
+        sys.path.insert(0, str(ROOT))
+        from dags import daily_checks as dc
+
+        self.assertEqual(ex.DAILY_JOBS, dc.JOBS)
+
+    def test_all_jobs_passed_is_completed(self):
+        v = self.daily([self.result_file("2026-12-15", {j: self.OK for j in ex.DAILY_JOBS})])
+        day = "1797292800"  # 2026-12-15 00:00 UTC
+        self.assertEqual(v["upbit_daily_batch_completed_date_seconds"], day)
+        self.assertEqual(v['upbit_daily_job_done_date_seconds{job="recon"}'], day)
+
+    def test_one_job_missing_or_failed_is_not_completed(self):
+        jobs = {j: self.OK for j in ex.DAILY_JOBS if j != "vacuum_daily"}
+        v = self.daily([self.result_file("2026-12-15", jobs)])
+        self.assertNotIn("upbit_daily_batch_completed_date_seconds", v)
+        self.assertIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+        bad = {**jobs, "vacuum_daily": {**self.OK, "rc": 1}}
+        v = self.daily([self.result_file("2026-12-15", bad, code=1)])
+        self.assertNotIn("upbit_daily_batch_completed_date_seconds", v)
+        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)  # 같은 실행 실패
+
+    def test_manual_run_does_not_count(self):
+        v = self.daily([self.result_file("2026-12-15", {"recon": self.OK}, source="manual")])
+        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+
+    def test_old_result_without_source_counts(self):
+        v = self.daily([self.result_file("2026-12-15", {"recon": self.OK}, source=None)])
+        self.assertIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+
+    def test_later_failure_overrides_earlier_pass(self):
+        fail = {"recon": {**self.OK, "FAIL": 3}}
+        v = self.daily(
+            [
+                self.result_file("2026-12-15", {"recon": self.OK}, t="103000"),
+                self.result_file("2026-12-15", fail, code=1, t="120000"),
+            ]
+        )
+        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+
+    def test_newest_passed_day_wins_and_bad_files_skipped(self):
+        v = self.daily(
+            [
+                self.result_file("2026-12-14", {"recon": self.OK}),
+                self.result_file("2026-12-15", {"recon": self.OK}),
+                ("checks_2026-12-16_103000.json", "{not json"),
+                (
+                    "checks_2026-12-17_103000.json",
+                    {"date": "2026-12-16", "jobs": {"recon": self.OK}},
+                ),
+                ("manual_2026-12-18.json", {"date": "2026-12-18", "jobs": {"recon": self.OK}}),
+            ]
+        )
+        self.assertEqual(v['upbit_daily_job_done_date_seconds{job="recon"}'], "1797292800")
+
+    def test_alert_windows_match_14_and_16_kst(self):
+        # 대상 날짜 D(UTC 자정)에서 53시간 = D+2 05:00 UTC = D+2 14:00 KST. 그 전에는 울리지 않는다
+        text = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        for uid, hours in (("daily-recon-late", 53), ("daily-batch-incomplete", 55)):
+            block = text.split(f"uid: {uid}\n", 1)[1].split("- uid:", 1)[0]
+            self.assertIn(f"params: [{hours * 3600}]", block)
+            self.assertIn("noDataState: Alerting", block)
+        day = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        kst = timezone(timedelta(hours=9))
+        self.assertEqual((day + timedelta(hours=53)).astimezone(kst).strftime("%d %H"), "17 14")
+
 
 class NamesTest(unittest.TestCase):
     """대시보드와 경보가 실제로 내보내는 지표 이름만 쓰는지 본다."""
@@ -373,9 +500,9 @@ class NamesTest(unittest.TestCase):
         rules = dict(re.findall(r'uid: (\S+)\n.*?expr: ("(?:[^"\\]|\\.)*")', text, re.S))
         urgent = [u for u in rules if u.endswith("-urgent")]
         self.assertEqual(
-            (len(rules), len(urgent)), (43, 13)
+            (len(rules), len(urgent)), (45, 13)
         )  # 12-06 HDFS 여유·대사 멈춤, 12-08 화면 표 멈춤(T-028), 12-10 마켓 목록·대사 건너뜀,
-        # 12-15 운영 장치·마켓 목록 멈춤, 12-16 감시 대상 응답 없음
+        # 12-15 운영 장치·마켓 목록 멈춤, 12-16 감시 대상 응답 없음·일일 배치 14시·16시
         for u in urgent:
             self.assertEqual(rules[u], rules[u.removesuffix("-urgent")], u)
 

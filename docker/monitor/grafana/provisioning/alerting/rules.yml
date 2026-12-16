@@ -338,6 +338,28 @@ groups:
         data:
           - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "time() - upbit_recon_checked_at_seconds"}}
           - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [108000]}}]}}
+      - uid: daily-recon-late
+        title: "일일 건수 대사 날짜 지연"
+        condition: C
+        noDataState: Alerting
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "오후 2시(KST)가 지났는데 어제 날짜의 건수 대사(recon) 통과 결과가 없습니다", value: "마지막으로 통과한 대상 날짜 뒤 {{ with $values.A }}{{ humanizeDuration .Value }}{{ else }}값 없음(결과 파일을 못 읽음){{ end }} (기준: 대상 날짜 자정 UTC 뒤 53시간 = 다음다음 날 14시 KST)", impact: "Bronze·Silver·Gold 건수가 맞는지 오늘 확인되지 않았습니다. 학습 데이터(ai_ready)도 그날 만들어지지 않습니다", action: "Airflow 일일 배치(daily_checks)의 오늘 실행에서 recon과 그 앞 단계(compact·silver·gold_recompute·gold) 상태를 보세요. PC data/probes/checks_<어제>_*.json"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "time() - upbit_daily_job_done_date_seconds{job=\"recon\"}"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [190800]}}]}}
+      - uid: daily-batch-incomplete
+        title: "일일 배치 미완료"
+        condition: C
+        noDataState: Alerting
+        execErrState: Error
+        for: 0s
+        labels: {severity: general}
+        annotations: {summary: "오후 4시(KST)가 지났는데 어제 날짜의 일일 배치가 모든 단계를 통과하지 못했습니다", value: "모든 단계가 통과한 마지막 대상 날짜 뒤 {{ with $values.A }}{{ humanizeDuration .Value }}{{ else }}값 없음(결과 파일을 못 읽음){{ end }} (기준: 대상 날짜 자정 UTC 뒤 55시간 = 다음다음 날 16시 KST)", impact: "공식 캔들 대사·contract·학습 데이터·Gold 합치기·VACUUM 중 하나가 끝나지 않았습니다. 실패한 작업은 Airflow가 따로 알렸을 수 있습니다", action: "Airflow 일일 배치(daily_checks)의 오늘 실행에서 실패·대기 중인 단계를 보고, PC data/probes/checks_<어제>_*.json의 rc·FAIL을 확인하세요"}
+        data:
+          - {refId: A, relativeTimeRange: {from: 300, to: 0}, datasourceUid: prom, model: {refId: A, instant: true, expr: "time() - upbit_daily_batch_completed_date_seconds"}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [198000]}}]}}
   - orgId: 1
     name: urgent
     folder: upbit
