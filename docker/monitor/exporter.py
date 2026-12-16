@@ -757,7 +757,8 @@ class Exporter:
 
         for job in DAILY_JOBS:
             if done.get(job):
-                out.add("upbit_daily_job_done_date_seconds", sec(max(done[job])), job=job)
+                # 라벨을 job으로 하면 Prometheus의 job과 겹쳐 exported_job이 된다(14 T-051)
+                out.add("upbit_daily_job_done_date_seconds", sec(max(done[job])), step=job)
         days = set.intersection(*(done.get(j, set()) for j in DAILY_JOBS))
         if days:
             out.add("upbit_daily_batch_completed_date_seconds", sec(max(days)))

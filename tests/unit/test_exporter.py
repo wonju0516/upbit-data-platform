@@ -380,29 +380,44 @@ class DailyBatchTest(unittest.TestCase):
 
         self.assertEqual(ex.DAILY_JOBS, dc.JOBS)
 
+    def test_no_label_named_job(self):
+        # Prometheus가 붙이는 job 라벨과 겹치면 exported_job이 되어 경보 식이 값을 못 찾는다(T-051)
+        out = ex.Out()
+        with tempfile.TemporaryDirectory() as d:
+            body = {"date": "2026-12-15", "jobs": {"recon": self.OK}, "code": 0}
+            Path(d, "checks_2026-12-15_103000.json").write_text(json.dumps(body))
+            with mock.patch.object(ex, "PROBES_DIR", d):
+                ex.Exporter().daily(out)
+        self.assertFalse(any("job=" in line for line in out.lines), out.lines)
+        rules = (ROOT / "docker/monitor/grafana/provisioning/alerting/rules.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('upbit_daily_job_done_date_seconds{step=\\"recon\\"}', rules)
+        self.assertNotIn("upbit_daily_job_done_date_seconds{job=", rules)
+
     def test_all_jobs_passed_is_completed(self):
         v = self.daily([self.result_file("2026-12-15", {j: self.OK for j in ex.DAILY_JOBS})])
         day = "1797292800"  # 2026-12-15 00:00 UTC
         self.assertEqual(v["upbit_daily_batch_completed_date_seconds"], day)
-        self.assertEqual(v['upbit_daily_job_done_date_seconds{job="recon"}'], day)
+        self.assertEqual(v['upbit_daily_job_done_date_seconds{step="recon"}'], day)
 
     def test_one_job_missing_or_failed_is_not_completed(self):
         jobs = {j: self.OK for j in ex.DAILY_JOBS if j != "vacuum_daily"}
         v = self.daily([self.result_file("2026-12-15", jobs)])
         self.assertNotIn("upbit_daily_batch_completed_date_seconds", v)
-        self.assertIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+        self.assertIn('upbit_daily_job_done_date_seconds{step="recon"}', v)
         bad = {**jobs, "vacuum_daily": {**self.OK, "rc": 1}}
         v = self.daily([self.result_file("2026-12-15", bad, code=1)])
         self.assertNotIn("upbit_daily_batch_completed_date_seconds", v)
-        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)  # 같은 실행 실패
+        self.assertNotIn('upbit_daily_job_done_date_seconds{step="recon"}', v)  # 같은 실행 실패
 
     def test_manual_run_does_not_count(self):
         v = self.daily([self.result_file("2026-12-15", {"recon": self.OK}, source="manual")])
-        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+        self.assertNotIn('upbit_daily_job_done_date_seconds{step="recon"}', v)
 
     def test_old_result_without_source_counts(self):
         v = self.daily([self.result_file("2026-12-15", {"recon": self.OK}, source=None)])
-        self.assertIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+        self.assertIn('upbit_daily_job_done_date_seconds{step="recon"}', v)
 
     def test_later_failure_overrides_earlier_pass(self):
         fail = {"recon": {**self.OK, "FAIL": 3}}
@@ -412,7 +427,7 @@ class DailyBatchTest(unittest.TestCase):
                 self.result_file("2026-12-15", fail, code=1, t="120000"),
             ]
         )
-        self.assertNotIn('upbit_daily_job_done_date_seconds{job="recon"}', v)
+        self.assertNotIn('upbit_daily_job_done_date_seconds{step="recon"}', v)
 
     def test_newest_passed_day_wins_and_bad_files_skipped(self):
         v = self.daily(
@@ -427,7 +442,7 @@ class DailyBatchTest(unittest.TestCase):
                 ("manual_2026-12-18.json", {"date": "2026-12-18", "jobs": {"recon": self.OK}}),
             ]
         )
-        self.assertEqual(v['upbit_daily_job_done_date_seconds{job="recon"}'], "1797292800")
+        self.assertEqual(v['upbit_daily_job_done_date_seconds{step="recon"}'], "1797292800")
 
     def test_alert_windows_match_14_and_16_kst(self):
         # 대상 날짜 D(UTC 자정)에서 53시간 = D+2 05:00 UTC = D+2 14:00 KST. 그 전에는 울리지 않는다
