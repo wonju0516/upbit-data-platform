@@ -246,6 +246,9 @@ def job_args(job: str, a) -> list[str]:
     if job == "gold-wap-cases":
         # 다시 계산 WAP: 망가진 결과가 표에 안 들어가는지(notes/09 5절 5번). 운영은 읽기만
         return ["/tests/scenarios/gold_wap_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
+    if job == "ai-ready-cases":
+        # ai_ready 쓰기 전 검사: 걸리면 표에 안 쓰는지(14 T-051). 운영은 읽기만
+        return ["/tests/scenarios/ai_ready_cases.py", f"--lake={LAKE}", f"--date={a.date}"]
     if job == "rest-backfill-check":
         # 운영 Silver는 읽기만, REST 보충분을 공식 체결과 비교(14 T-024)
         until = getattr(a, "until", "")
@@ -296,7 +299,7 @@ def docker_cmd(win_root: str, job: list[str], docker: str | None = None) -> list
     writers = ("recon_row_count", "compact", "gold_stream", "/ml/", "ai_ready")
     user = "spark" if job and any(x in job[0] for x in writers) else "0"
     # ai_ready도 마켓별 파이썬 계산이라 compact 예산을 쓴다
-    compact = bool(job and job[0].endswith(("/compact.py", "/ai_ready.py")))
+    compact = bool(job and job[0].endswith(("/compact.py", "/ai_ready.py", "/ai_ready_cases.py")))
     # M31에서 확인한 compact 실행 예산을 재사용한다. 기존 검사 예산은 그대로.
     memory = "2560m" if compact else "2g"
     spark = ["--driver-memory=1536m" if compact and x == "--driver-memory=1g" else x for x in SPARK]
@@ -416,6 +419,7 @@ def main_locked(argv: list[str] | None = None) -> int:
             "gold-conflict-cases",
             "gold-idem-cases",
             "gold-wap-cases",
+            "ai-ready-cases",
             "rest-backfill-check",
             "compact",
             "recon_candles",
