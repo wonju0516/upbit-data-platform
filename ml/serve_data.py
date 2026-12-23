@@ -112,7 +112,9 @@ def split_rows(candles, books, test_start):
 
     예전(전체 마켓의 미래 폭을 한 사전에 모으고 피처 행을 통째로 들고 있음)과 값이 같고, 메모리를
     줄이려고 미래 폭은 마켓마다 구해 바로 버리고 행에는 모델에 쓰는 칸만 남긴다(09 M118).
+    계획 정지 구간(plan.EXCLUDE_WINDOWS)은 train·시험 모두에서 뺀다(RULES 6절 3).
     """
+    import plan
     import v1
     import v2
 
@@ -127,6 +129,8 @@ def split_rows(candles, books, test_start):
         for r in rows:
             f = fut.get(r["minute_start"])
             if not r["is_valid"] or f is None or f["label_reason"]:
+                continue
+            if plan.excluded(r["minute_start"]):
                 continue
             slim = {c: r.get(c) for c in cols}
             slim["market"] = r["market"]
@@ -192,6 +196,11 @@ def vector(row: dict, norm: dict) -> list[float] | None:
         base.append(float(v) if _finite(v) or isinstance(v, bool) else norm["med"][c])
     idx = {c: i for i, c in enumerate(norm["cols"])}
     return base + [base[idx[c]] / sc[c] for c in norm["scale_cols"]]
+
+
+def shared_rows(rows: list[dict], *norms: dict) -> list[dict]:
+    """모든 모델이 정규화를 아는 마켓의 행만. 모델끼리는 같은 행으로 비교해야 한다(09 M117)."""
+    return [r for r in rows if all(r["market"] in n["scale"] for n in norms)]
 
 
 def latest_valid(features: dict[str, list[dict]], minute: datetime) -> list[dict]:

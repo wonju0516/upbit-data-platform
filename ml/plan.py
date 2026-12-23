@@ -44,7 +44,18 @@ EXCLUDE_WINDOWS = (
         datetime(2026, 12, 6, 1, 30, tzinfo=UTC),
         "계획 정지(디스크): 호가 없음, 체결은 REST 보충(STATE 12-05 중단)",
     ),
+    (
+        datetime(2026, 12, 9, 7, 11, tzinfo=UTC),
+        datetime(2026, 12, 10, 0, 14, tzinfo=UTC),
+        "계획 정지(PC 사용): 호가 없음, 체결은 REST 보충(R20261210-003200-2f4394)",
+    ),
+    (
+        datetime(2026, 12, 11, 0, 41, tzinfo=UTC),
+        datetime(2026, 12, 14, 12, 24, tzinfo=UTC),
+        "계획 정지: 호가 없음, 체결은 REST 보충(R20261214-122416-a26863)",
+    ),
 )
+SILENT_MIN = 30  # 이만큼 이어서 모든 마켓의 호가가 없으면 정지·긴 공백으로 본다(제안)
 
 
 def excluded(t: datetime, windows=EXCLUDE_WINDOWS) -> bool:
@@ -53,6 +64,24 @@ def excluded(t: datetime, windows=EXCLUDE_WINDOWS) -> bool:
         if start - timedelta(minutes=HORIZON_MIN) <= t < end + timedelta(minutes=LOOKBACK_MIN):
             return True
     return False
+
+
+def unlisted_gaps(book_minutes, start: datetime, end: datetime, windows=EXCLUDE_WINDOWS) -> list:
+    """[start, end)에서 모든 마켓의 호가가 SILENT_MIN분 넘게 없는데 제외 목록에 없는 구간.
+
+    정지한 뒤 EXCLUDE_WINDOWS에 적는 것을 잊으면(12-09·12-11 정지) 학습 때 드러나게 한다.
+    """
+    slack = timedelta(minutes=SILENT_MIN)  # 정지 앞뒤로 호가가 몇 분 덜 온 것까지 같은 정지로 봄
+    marks = [start, *sorted({t for t in book_minutes if start <= t < end}), end]
+    out = []
+    for a, b in zip(marks, marks[1:]):
+        listed = any(  # 읽는 범위의 끝에 걸친 쪽은 정지가 밖으로 이어진 것일 수 있어 보지 않음
+            (a == start or s - slack <= a) and (b == end or b <= e + slack) and s <= b and a <= e
+            for s, e, _ in windows
+        )
+        if b - a > slack and not listed:
+            out.append((a, b))
+    return out
 
 
 def walk_forward_folds(

@@ -43,6 +43,29 @@ class WalkForwardTest(unittest.TestCase):
         self.assertTrue(plan.excluded(e + 59 * M))  # 피처 과거 60분이 구간에 닿음
         self.assertFalse(plan.excluded(e + 60 * M))
 
+    def test_planned_stops_after_1205_are_excluded(self):
+        for d, h in ((9, 12), (11, 12), (12, 12), (13, 12), (14, 12)):
+            self.assertTrue(plan.excluded(datetime(2026, 12, d, h, tzinfo=UTC)), (d, h))
+        for d, h in ((9, 6), (10, 12), (15, 0)):
+            self.assertFalse(plan.excluded(datetime(2026, 12, d, h, tzinfo=UTC)), (d, h))
+
+    def test_unlisted_gap_is_reported(self):
+        t0, M = datetime(2026, 12, 20, tzinfo=UTC), timedelta(minutes=1)
+        end = t0 + 200 * M
+        mins = [t0 + i * M for i in range(200) if not 60 <= i < 120]
+        gap = (t0 + 59 * M, t0 + 120 * M)
+        self.assertEqual(plan.unlisted_gaps(mins, t0, end), [gap])
+        self.assertEqual(plan.unlisted_gaps(mins, t0, end, [(*gap, "정지")]), [])
+        part = [(gap[0], gap[0] + 5 * M, "앞 5분만 적힘")]
+        self.assertEqual(plan.unlisted_gaps(mins, t0, end, part), [gap])
+        cut = [(t0 - 900 * M, t0 + 60 * M, "읽는 범위 전에 시작한 정지")]
+        self.assertEqual(plan.unlisted_gaps(mins[60:], t0, end, cut), [(t0, t0 + 120 * M)])
+        cut = [(t0 - 900 * M, t0 + 120 * M, "읽는 범위 전에 시작한 정지")]
+        self.assertEqual(plan.unlisted_gaps(mins[60:], t0, end, cut), [])
+        short = [t0 + i * M for i in range(200) if not 60 <= i < 80]
+        self.assertEqual(plan.unlisted_gaps(short, t0, end), [])
+        self.assertEqual(plan.unlisted_gaps([], t0, end), [(t0, end)])  # 호가가 하나도 없음
+
     def test_folds_expand_and_respect_lockbox(self):
         days = [date(2026, 12, d) for d in range(1, 8)]
         f = plan.walk_forward_folds(days, min_train_days=3)

@@ -2,7 +2,8 @@
 
 마지막 test_hours를 시험 구간으로 두고 그 앞(10분 띄움)으로 학습한다. 기준값(상위 20%)·정규화도
 학습 구간으로만 구한다.
-같은 시험 구간에서 지금 모델보다 PR-AUC가 높을 때만 current.json을 바꾼다.
+같은 시험 구간의 같은 행(두 모델이 모두 아는 마켓)에서 지금 모델보다 PR-AUC가 높을 때만
+current.json을 바꾼다.
 """
 
 from __future__ import annotations
@@ -89,6 +90,10 @@ def run_once(a, dsn) -> int:
     with psycopg.connect(dsn) as conn:
         candles, books = sd.read_inputs(conn, p)
     read_s = time.time() - t0
+    book_minutes = {b["minute_start"] for bs in books.values() for b in bs}
+    gaps = plan.unlisted_gaps(book_minutes, since, until)
+    for s, e in gaps:
+        print(f"WARN 호가 없는 구간이 plan.EXCLUDE_WINDOWS에 없음 {s} ~ {e}", flush=True)
     notional = {
         m: sum(c["close"] * c["volume"] for c in cs if c["minute_start"] < test_start)
         for m, cs in candles.items()
@@ -114,12 +119,13 @@ def run_once(a, dsn) -> int:
 
     os.makedirs(a.models_dir, exist_ok=True)
     cur_path = os.path.join(a.models_dir, "current.json")
-    cur, cur_score = None, None
+    cur, cur_score, new_same = None, None, new_score
     if os.path.exists(cur_path):
         info = json.load(open(cur_path, encoding="utf-8"))
         cur = joblib.load(os.path.join(a.models_dir, info["file"]))
-        cur_score = evaluate(cur, test)
-    replaced = new_score is not None and sd.better(new_score, cur_score)
+        same = sd.shared_rows(test, norm, cur["norm"])
+        cur_score, new_same = evaluate(cur, same), evaluate(new, same)
+    replaced = new_score is not None and sd.better(new_same, cur_score)
     meta = {
         "version": version,
         "trained_at": datetime.now(UTC).isoformat(),
@@ -133,6 +139,8 @@ def run_once(a, dsn) -> int:
         "rows_test": len(test),
         "pos_train": float(y.mean()) if len(y) else None,
         "new": new_score,
+        "new_same_rows": new_same,
+        "unlisted_gaps": [[s.isoformat(), e.isoformat()] for s, e in gaps],
         "current": cur_score,
         "current_version": cur["version"] if cur else None,
         "replaced": replaced,

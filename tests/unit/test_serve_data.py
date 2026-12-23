@@ -93,6 +93,14 @@ class NormTest(unittest.TestCase):
         self.assertEqual(sd.vector({"market": "A", "x": float("inf")}, n), [1.0])
 
 
+class SharedRowsTest(unittest.TestCase):
+    def test_only_markets_every_model_knows(self):
+        rows = [{"market": m} for m in ("A", "B", "B", "C")]
+        new, cur = {"scale": {"A": {}, "B": {}, "C": {}}}, {"scale": {"B": {}, "Z": {}}}
+        self.assertEqual(sd.shared_rows(rows, new, cur), [{"market": "B"}] * 2)
+        self.assertEqual(sd.shared_rows(rows, new, {"scale": {}}), [])
+
+
 class LatestAndSwapTest(unittest.TestCase):
     def test_latest_valid_only_that_minute(self):
         t = T0.replace(tzinfo=UTC)
@@ -238,6 +246,15 @@ class SplitRowsTest(unittest.TestCase):
             self.assertEqual(len(old), len(new))
             for a, b in zip(old, new, strict=True):
                 self.assertEqual({k: a.get(k) for k in keep}, {k: b.get(k) for k in keep})
+
+    def test_planned_stop_rows_are_dropped_from_train_and_test(self):
+        candles, books, ts = self.data()
+        shift = datetime(2026, 12, 12, tzinfo=UTC) - datetime(2026, 12, 1, tzinfo=UTC)
+        for cs in candles.values():
+            for c in cs:
+                c["minute_start"] += shift
+        tr, te, th = sd.split_rows(candles, books, ts + shift)
+        self.assertEqual((tr, te, th), ([], [], {}))
 
     def test_rows_are_slim(self):
         candles, books, ts = self.data()
